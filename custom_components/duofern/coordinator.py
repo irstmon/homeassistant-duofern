@@ -50,12 +50,13 @@ import logging
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -65,6 +66,8 @@ from .const import (
     CONF_PAIRED_DEVICES,
     DEVICE_CHANNELS,
     DOMAIN,
+    HSA_TIMEOUT_FACTOR,
+    HSA_TIMEOUT_FALLBACK_INTERVAL,
     REMOTE_PAIR_TIMEOUT,
     STARTUP_STATUS_POLL_TYPES,
     STARTUP_STATUS_REQUEST_GAP,
@@ -206,6 +209,11 @@ class DuoFernDeviceState:
     #   RemoveInternalTimer on status receipt
     #   max STATUS_RETRY_COUNT retries, each 60 s apart
     status_timeout_task: asyncio.Task | None = field(default=None, repr=False)
+
+    # Heizkörperantrieb (0xE1) only: cancel callback of the timer that marks
+    # the device unavailable when no status frame arrives for
+    # HSA_TIMEOUT_FACTOR sending intervals. Restarted by every status frame.
+    hsa_timeout_unsub: Callable[[], None] | None = field(default=None, repr=False)
 
     # Raw config register pages received from Umweltsensor 0x69 getConfig responses.
     # Keyed by register index 0-7, value is the 20-char upper-case hex payload.
@@ -363,6 +371,11 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         self._missing_status_store: Store[dict[str, list[str]]] = missing_status_store(
             hass, config_entry.entry_id
         )
+        # 6-digit codes of devices whose unavailability has been logged. The
+        # outage is logged once when the device becomes unavailable and once
+        # when it sends its next status frame (quality scale rule
+        # log-when-unavailable).
+        self._unavailable_logged: set[str] = set()
 
         # Optional callback invoked when a new device is paired via the stick's
         # pairing button. Registered by async_setup_entry in __init__.py so the
@@ -452,6 +465,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         # Cancel all per-device status timeout tasks
         for state in self.data.devices.values():
             self._cancel_status_timeout(state)
+            self._cancel_hsa_timeout(state)
         # Cancel the startup status poll
         if self._startup_status_task and not self._startup_status_task.done():
             self._startup_status_task.cancel()
@@ -603,6 +617,9 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         if hex_code in self._missing_status:
             self._missing_status.discard(hex_code)
             self._save_missing_status()
+        if hex_code in self._unavailable_logged:
+            self._unavailable_logged.discard(hex_code)
+            _LOGGER.info("DuoFern device %s is available again", hex_code)
         # FHEM only parses a status frame when its format is listed in
         # %statusGroups (30_DUOFERN.pm: "if(exists $statusGroups{$format})").
         # For any other format it still updates "version" and removes the
@@ -651,6 +668,11 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             # started after CC/AA (FHEM: RemoveInternalTimer on every status).
             self._cancel_status_timeout(state)
             parsed = DuoFernDecoder.parse_status(frame)
+            if device_code.device_type == 0xE1:
+                interval = parsed.readings.get("sendingInterval")
+                if interval is None:
+                    interval = state.status.readings.get("sendingInterval")
+                self._start_hsa_timeout(state, interval)
 
             if not format_known:
                 # Unknown status format: keep the last known readings, only
@@ -1288,7 +1310,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         normally. Any pending boost retry will be sent on the next one.
         """
         device_code = DuoFernDecoder.extract_device_code(frame)
-        _LOGGER.warning("Missing ACK from %s — marking unavailable", device_code.hex)
+        _LOGGER.debug("Missing ACK from %s - marking unavailable", device_code.hex)
         # Resolve pair-by-code future — device not reachable / not in pair mode (AA).
         # Use device_code comparison so concurrent AAs from other devices
         # do not accidentally resolve the future.
@@ -1301,10 +1323,8 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         # receives (button/motion events, weather data) and is not the target
         # of the command that was not acknowledged.
         for state in self._states_for(device_code):
-            if state.channel == "00":
-                continue
-            state.available = False
             state.hsa_force_reply_sent = False
+        self._mark_unavailable(device_code, "missing ACK")
         self.async_set_updated_data(self.data)
         if device_code.device_type == 0xE1:
             return
@@ -1530,10 +1550,6 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             # pending set is cleared (it suppresses the AA poll loop).
             await asyncio.sleep(STARTUP_STATUS_TIMEOUT)
             if self._startup_status_pending:
-                _LOGGER.info(
-                    "No status received after startup from: %s - marking unavailable",
-                    sorted(self._startup_status_pending),
-                )
                 # FHEM (DUOFERN_StatusTimeout) sets the state "MISSING STATUS"
                 # on the device and its channels after the last unanswered
                 # request. The stick only confirms that it accepted a status
@@ -1543,16 +1559,24 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
                 # The next status frame makes it available again
                 # (_handle_status). The "00" sub-channel of 0x65/0x69/0x74 is
                 # left out, as in _handle_missing_ack.
-                for hex_code in self._startup_status_pending:
-                    for state in self._states_for(DuoFernId.from_hex(hex_code)):
-                        if state.channel == "00":
-                            continue
-                        state.available = False
+                for hex_code in sorted(self._startup_status_pending):
+                    self._mark_unavailable(
+                        DuoFernId.from_hex(hex_code), "no status after startup"
+                    )
                 self.async_set_updated_data(self.data)
             # Remember the result for the next start. Only reached when the
-            # poll ran to its end (not on unload / reload).
-            if self._missing_status != self._startup_status_pending:
-                self._missing_status = set(self._startup_status_pending)
+            # poll ran to its end (not on unload / reload). Devices of types
+            # that are not polled at startup (Heizkörperantrieb 0xE1, see
+            # _handle_hsa_timeout) keep their entry: the poll says nothing
+            # about them.
+            missing = {
+                hex_code
+                for hex_code in self._missing_status
+                if DuoFernId.from_hex(hex_code).device_type
+                not in STARTUP_STATUS_POLL_TYPES
+            } | self._startup_status_pending
+            if self._missing_status != missing:
+                self._missing_status = missing
                 self._save_missing_status()
         except asyncio.CancelledError:
             pass
@@ -1583,15 +1607,8 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             if not states:
                 continue
             self._missing_status.add(hex_code.upper())
-            for state in states:
-                if state.channel == "00":
-                    continue
-                state.available = False
-        if self._missing_status:
-            _LOGGER.debug(
-                "Devices without status at the last startup, starting as "
-                "unavailable: %s",
-                sorted(self._missing_status),
+            self._mark_unavailable(
+                DuoFernId.from_hex(hex_code), "no status since before the restart"
             )
 
     def _save_missing_status(self) -> None:
@@ -1599,6 +1616,112 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         self._missing_status_store.async_delay_save(
             lambda: {"devices": sorted(self._missing_status)}, 1.0
         )
+
+    def _mark_unavailable(self, device_code: DuoFernId, reason: str) -> None:
+        """Mark a device and its channels unavailable, log the outage once.
+
+        The "00" sub-channel of 0x65/0x69/0x74 is left out: it only receives
+        (button/motion events, weather data). The next status frame makes
+        the device available again and logs that (_handle_status).
+        """
+        marked = False
+        for state in self._states_for(device_code):
+            if state.channel == "00":
+                continue
+            state.available = False
+            marked = True
+        if marked and device_code.hex not in self._unavailable_logged:
+            self._unavailable_logged.add(device_code.hex)
+            _LOGGER.info(
+                "DuoFern device %s is unavailable (%s)", device_code.hex, reason
+            )
+
+    @staticmethod
+    def _hsa_timeout_minutes(state: DuoFernDeviceState, device_interval: object) -> int:
+        """Return the Heizkörperantrieb timeout in minutes.
+
+        HSA_TIMEOUT_FACTOR x sending interval. The interval is the larger of
+        the value reported by the device and a queued change that the device
+        has not received yet (until then it keeps sending at the old
+        interval). Without a usable value HSA_TIMEOUT_FALLBACK_INTERVAL.
+        """
+        candidates: list[int] = []
+        pending = state.hsa_pending.get("sendingInterval")
+        for value in (device_interval, pending[1] if pending else None):
+            try:
+                minutes = int(value)  # type: ignore[call-overload]
+            except (TypeError, ValueError):
+                continue
+            if minutes > 0:
+                candidates.append(minutes)
+        interval = max(candidates) if candidates else HSA_TIMEOUT_FALLBACK_INTERVAL
+        return interval * HSA_TIMEOUT_FACTOR
+
+    def _cancel_hsa_timeout(self, state: DuoFernDeviceState) -> None:
+        """Cancel the Heizkörperantrieb timeout timer, if running."""
+        if state.hsa_timeout_unsub is not None:
+            state.hsa_timeout_unsub()
+            state.hsa_timeout_unsub = None
+
+    def _start_hsa_timeout(
+        self, state: DuoFernDeviceState, device_interval: object
+    ) -> None:
+        """(Re)start the Heizkörperantrieb timeout timer.
+
+        The Heizkörperantrieb does not answer status requests, it only sends
+        its own status frame every sendingInterval minutes, a few seconds
+        early or late. Missing HSA_TIMEOUT_FACTOR frames in a row marks it
+        unavailable.
+        """
+        self._cancel_hsa_timeout(state)
+        minutes = self._hsa_timeout_minutes(state, device_interval)
+        hex_code = state.device_code.hex
+
+        @callback
+        def _expired(_now: datetime) -> None:
+            state.hsa_timeout_unsub = None
+            self._handle_hsa_timeout(hex_code, minutes)
+
+        state.hsa_timeout_unsub = async_call_later(
+            self.hass, timedelta(minutes=minutes), _expired
+        )
+
+    def _handle_hsa_timeout(self, hex_code: str, minutes: int) -> None:
+        """No status frame from a Heizkörperantrieb within the timeout.
+
+        The device is marked unavailable and stored in the list of silent
+        devices, so it also starts unavailable after a restart. Its next
+        status frame makes it available again and removes it from the list.
+        """
+        self._mark_unavailable(
+            DuoFernId.from_hex(hex_code), f"no status frame for {minutes} min"
+        )
+        if hex_code not in self._missing_status:
+            self._missing_status.add(hex_code)
+            self._save_missing_status()
+        self.async_set_updated_data(self.data)
+
+    def async_start_hsa_timeout_after_restart(
+        self, device_code: DuoFernId, restored_interval: float | None
+    ) -> None:
+        """Start the first Heizkörperantrieb timeout after setup.
+
+        Called once per Heizkörperantrieb after the platforms are set up,
+        first by the sending interval number entity with its restored value,
+        then by __init__.py without a value for every Heizkörperantrieb that
+        is still without a timer (number entity disabled, nothing restored).
+        Nothing is started when a status frame already started the timer or
+        when the device starts unavailable (stored list of silent devices).
+        """
+        state = self.data.devices.get(device_code.hex)
+        if (
+            state is None
+            or device_code.device_type != 0xE1
+            or state.hsa_timeout_unsub is not None
+            or device_code.hex in self._missing_status
+        ):
+            return
+        self._start_hsa_timeout(state, restored_interval)
 
     def _cancel_status_timeout(self, state: "DuoFernDeviceState") -> None:
         """Cancel any running status-timeout loop for this device.

@@ -192,11 +192,13 @@ On success the action returns `device_code` (always the 6-digit device code) and
 
 - **Push-based, no polling** - devices push status updates; HA reflects changes immediately
 - **Status broadcast on startup** - on integration load, a full status broadcast ensures all device states are current. Actors that do not answer are asked again individually, one per second: a first round after 30 s, a second round 30 s later. Devices that still do not answer are shown as **unavailable** 30 s after the second round, and they start as unavailable after the next restart until they answer. Devices that answered keep starting as available. The next status frame of a device makes it available again
+- **Heizkörperantrieb availability** - the Heizkörperantrieb does not answer status requests. It is shown as **unavailable** when no status frame arrived for 3 sending intervals (after a restart the restored sending interval is used, 60 min if none is known), and it starts as unavailable after the next restart until it reports again
+- **Outages in the log** - every device that becomes unavailable is logged once at info level, and once when it is available again
 - **USB auto-discovery** - the stick is detected automatically via USB VID/PID when plugged in
 - **Network serial support** - connect via `ser2net` using `socket://host:port` (recommended) or `rfc2217://host:port` URLs; useful for virtualised HA environments where the USB stick is on another machine
 - **Battery sensor entity** - Rauchmelder, Fenster-Tür-Kontakt and Heizkörperantrieb get a dedicated **Battery** diagnostic sensor entity on the device card. The last known value persists across HA restarts
 - **Firmware version** - shown in the device info and kept across restarts
-- **Last Seen sensor** - every device gets a `Last Seen` timestamp sensor that updates whenever a frame is received, with `RestoreEntity` persistence
+- **Last Seen sensor** - every device gets a `Last Seen` timestamp sensor that updates whenever a frame is received, with `RestoreEntity` persistence. It stays available while the device is unavailable and shows when the device was last heard
 - **Automatic device discovery** *(opt-in)* - unknown devices that send frames but are not yet in your paired list automatically appear in the HA Discovered inbox. Enable under **Settings → Devices & Services → DuoFern → Configure**. See [Automatic Device Discovery](#automatic-device-discovery) above
 - **Auto-add on pairing** - when a new device is learned via the stick's pairing button, its hex code is automatically written into the config and the integration reloads. No more digging through logs
 - **Auto-remove on unpairing** - when a device is unpaired during an active unpairing window, it is automatically removed from the config and the integration reloads

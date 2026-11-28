@@ -148,6 +148,7 @@ Full device support matrix and per-platform feature reference. See the [main REA
   - **Boost Duration number** (4-60 min) - configure the duration before activating; moving the slider alone sends nothing to the device
   - **Boost Started sensor** (timestamp) - shows when the last boost was activated, rendered by HA as "13 minutes ago"; persists across restarts
 - **Values restored on startup** - all `0xE1` entities (climate temperatures, valve position, sending interval, boost duration) show their last known values immediately after HA restarts. Battery devices can take several minutes before their first status frame - no more `unknown` on the device card
+- **Unavailable after 3 missed status frames** - the Heizkörperantrieb does not answer status requests, so it is shown as unavailable when no status frame arrived for 3 sending intervals, and it starts as unavailable after a restart until it reports again
 
 ### Binary Sensor Entities (Motion, Smoke, Contact)
 

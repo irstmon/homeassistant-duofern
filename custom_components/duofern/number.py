@@ -529,6 +529,12 @@ class DuoFernNumber(DuoFernEntity, NumberEntity, RestoreEntity):
                 self._restored_value = float(last_state.state)
             except (TypeError, ValueError):
                 pass
+        if self.entity_description.key == "sendingInterval":
+            # Heizkörperantrieb: the first timeout timer uses the restored
+            # sending interval until the device reports its own.
+            self.coordinator.async_start_hsa_timeout_after_restart(
+                self._device_code, self._restored_value
+            )
 
     @property
     def _device_state(self) -> DuoFernDeviceState | None:

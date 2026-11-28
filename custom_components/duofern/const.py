@@ -90,6 +90,13 @@ STARTUP_STATUS_POLL_TYPES: Final[frozenset[int]] = frozenset(
         0x74,
     }
 )
+# Heizkörperantrieb (0xE1): battery device, sends its status every
+# sendingInterval minutes and does not answer status requests. It is marked
+# unavailable when no status frame arrived for HSA_TIMEOUT_FACTOR intervals.
+# HSA_TIMEOUT_FALLBACK_INTERVAL (minutes, maximum of sendingInterval) is used
+# while the interval is not known.
+HSA_TIMEOUT_FACTOR: Final = 3
+HSA_TIMEOUT_FALLBACK_INTERVAL: Final = 60
 FLUSH_BUFFER_TIMEOUT: Final = 0.5
 
 # ---------------------------------------------------------------------------

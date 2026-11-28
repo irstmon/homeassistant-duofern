@@ -275,6 +275,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: DuoFernConfigEntry) -> b
     # cancelled in coordinator.async_disconnect().
     coordinator.async_start_startup_status_poll()
 
+    # Heizkörperantrieb (0xE1): first timeout timer. The sending interval
+    # number entities have already started theirs with the restored value
+    # (number.py); this covers devices without one.
+    for device_state in coordinator.data.devices.values():
+        coordinator.async_start_hsa_timeout_after_restart(
+            device_state.device_code, None
+        )
+
     return True
 
 

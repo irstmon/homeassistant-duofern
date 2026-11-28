@@ -1,5 +1,13 @@
 # Changelog
 
+## [v2.4.2]
+
+### Added
+- Heizkörperantrieb (`0xE1`): the device is marked unavailable when no status frame arrived for 3 sending intervals. Before, a device with an empty battery, out of radio range or removed stayed available with its last values forever: it does not answer status requests, is not part of the startup poll, and a missing ACK (`810108AA`) practically never occurs because commands are only sent as an answer to its own status frames. Every status frame restarts the timer (3 x `sendingInterval` as reported by the device; while a changed interval is queued, the larger of the reported and the queued value). The first timer after a restart uses the restored value of the sending interval entity, or 60 min (the maximum interval) if none is restored. The device is added to the stored list of silent devices (`.storage/duofern.<entry_id>.missing_status`) and starts as unavailable after a restart until its next status frame. The end of the startup poll no longer drops entries of device types that are not polled at startup.
+
+### Changed
+- Unavailable devices are logged as required by the quality scale rule `log-when-unavailable`: once at info level when a device becomes unavailable (missing ACK, no status after the startup poll, Heizkörperantrieb timeout, stored as silent at startup) and once when its next status frame makes it available again. Before, a missing ACK was logged as warning on every `810108AA` (up to 4 times per outage with the status poll loop), the startup poll logged one line with all silent devices, and the recovery was not logged at all.
+
 ## [v2.4.1]
 
 ### Fixed
