@@ -89,12 +89,16 @@ jobs:
 
       # The version bump is committed locally only and never pushed to the
       # branch. It is published solely through the tag below.
+      # Always commit (also when manifest.json already has the version), so the
+      # tagged commit carries the time of this run. GitHub uses the date of the
+      # tagged commit as the release's created_at; without a fresh commit a final
+      # release can look older than its pre-releases.
       - name: Commit version bump locally
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add custom_components/duofern/manifest.json
-          git diff --cached --quiet || git commit -m "chore: bump version to ${{ steps.ver.outputs.release_version }}"
+          git commit --allow-empty -m "chore: bump version to ${{ steps.ver.outputs.release_version }}"
 
       - name: Create git tag
         run: |
