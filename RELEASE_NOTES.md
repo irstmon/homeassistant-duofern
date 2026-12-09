@@ -1,3 +1,3 @@
-# Release v2.4.4
+# Release v2.4.5
 
-- **Changed:** Removed the warnings "Detected that custom integration 'duofern' sets `DeviceInfo['sw_version']`" and "calls `DeviceInfo.keys()` or unpacks it" in the Home Assistant log. The integration uses the new device description API of Home Assistant; the old one stops working in Home Assistant 2027.12. No change in behaviour.
+- **Added:** Configuration switch "Timer flag for move commands" for every roller shutter (off by default). When it is on, open, close and set position are sent like FHEM's `up timer` / `position <n> timer`, which according to a FHEM forum report lets the motor use its locally set speed, as for dusk and dawn. Only used while the cover's time automatic is on, otherwise the command is sent as before so the cover still moves. Not verified on hardware yet, feedback welcome.

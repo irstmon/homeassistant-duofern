@@ -86,6 +86,7 @@ Full device support matrix and per-platform feature reference. See the [main REA
 - **Dusk position button** - move to the device's programmed dusk position using the device's built-in speed profile. Equivalent to `set DEVICE dusk` in FHEM. Not for the SX5 (`0x4E`), FHEM has no such command for it.
 - **Dawn position button** - move to the device's programmed dawn position. Equivalent to `set DEVICE dawn` in FHEM. Not for the SX5.
 - **Toggle button** - reverse current movement / change direction. Not for the SX5.
+- **Timer flag for move commands** - configuration switch, off by default. When on, open/close/set position are sent with the timer flag (FHEM `up timer`, `position <n> timer`), which according to a FHEM forum report makes the device use its locally set speed. Only used while the cover reports time automatic on, otherwise the command is sent without the flag. Stored in Home Assistant only. Not verified on hardware. See [Timer flag for move commands](../README.md#timer-flag-for-move-commands).
 - **Push-based state updates** - position and moving state update in real time as status frames arrive
 - **All automation flags as entity attributes** - visible on the entity detail card and usable in automations:
   `dawnAutomatic`, `duskAutomatic`, `sunAutomatic`, `timeAutomatic`, `manualMode`, `sunMode`,

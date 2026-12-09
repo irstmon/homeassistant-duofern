@@ -178,6 +178,13 @@ class DuoFernDeviceState:
     # Cleared when the device sends its first non-boost status frame.
     boost_deactivating: bool = False
 
+    # Covers only: per-cover option "timer flag for move commands", set by
+    # DuoFernCoverTimerFlagSwitch (switch.py) and stored in Home Assistant
+    # only. When True, up/down/position are sent with the timer flag
+    # (tt = 01, FHEM "set <dev> up|down|position <n> timer") while
+    # timeAutomatic is on, see DuoFernCoordinator._cover_timer().
+    cover_timer_flag: bool = False
+
     # User's intended boost duration as set via the slider (number entity).
     # NOT sent to the device immediately — only read when boost is activated.
     # This prevents the slider from triggering a duoSetHSA frame on every change.
@@ -2289,7 +2296,10 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
           to DuoFern position (0=open,100=closed).
         """
         await self._send_cover(
-            device_code, CoverCommand.POSITION, position=duofern_position
+            device_code,
+            CoverCommand.POSITION,
+            position=duofern_position,
+            timer=self._cover_timer(device_code),
         )
 
     async def async_cover_dusk(self, device_code: DuoFernId) -> None:
@@ -2321,6 +2331,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         device_code: DuoFernId,
         command: CoverCommand,
         position: int | None = None,
+        timer: bool = False,
     ) -> None:
         if self._stick is None:
             return
@@ -2330,8 +2341,46 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             self._system_code,
             channel=self._frame_channel(device_code),
             position=position,
+            timer=timer,
         )
         await self._stick.send_command(frame)
+
+    def set_cover_timer_flag(self, hex_code: str, enabled: bool) -> None:
+        """Store the per-cover option "timer flag for move commands".
+
+        The option lives in Home Assistant only (restored by the switch
+        entity), nothing is sent to the device.
+        """
+        state = self.data.devices.get(hex_code)
+        if state is not None:
+            state.cover_timer_flag = enabled
+
+    def _cover_timer(self, device_code: DuoFernId) -> bool:
+        """Return whether up/down/position go out with the timer flag.
+
+        From 30_DUOFERN.pm DUOFERN_Set: an optional argument "timer" sets
+        tt = 01 in up ("0701tt..."), down ("0703tt...") and position
+        ("0707ttnn..."); without it tt = 00. The FHEM commandref says such a
+        command is only executed if timeAutomatic is on. dusk/dawn always
+        carry 01 in the same byte ("070901FF...", "071301FF...").
+
+        The flag is only used while the cover reports timeAutomatic "on".
+        With timeAutomatic off or unknown the command is sent without the
+        flag, so the cover still moves (deviation from FHEM, which would send
+        the flag and the device would ignore the command).
+        """
+        state = self.data.devices.get(device_code.full_hex)
+        if state is None or not state.cover_timer_flag:
+            return False
+        time_automatic = state.status.readings.get("timeAutomatic")
+        if time_automatic == "on":
+            return True
+        _LOGGER.debug(
+            "Cover %s: timer flag not used, timeAutomatic is %s",
+            device_code.full_hex,
+            time_automatic,
+        )
+        return False
 
     @staticmethod
     def _frame_channel(device_code: DuoFernId, channel: int = 1) -> int:
@@ -2368,6 +2417,8 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         """
         direction = "up" if cmd in ("up", "dawn") else "down"
         state = self.data.devices.get(device_code.full_hex)
+        # Only up/down carry the timer byte; dusk/dawn have 01 built in.
+        timer = cmd in ("up", "down") and self._cover_timer(device_code)
         if state is None or not device_code.is_cover:
             await self._send_cover(device_code, command)
             self._set_moving(device_code, direction)
@@ -2382,7 +2433,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
                 cmd,
             )
             return
-        await self._send_cover(device_code, command)
+        await self._send_cover(device_code, command, timer=timer)
         if moves:
             self._set_moving(device_code, direction)
 
