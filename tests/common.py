@@ -84,6 +84,7 @@ async def fake_stick(
     startup_status_timeout: float = 36000,
     status_timeout: float = 36000,
     startup_status_request_gap: float = 0,
+    cover_status_timeout: float = 36000,
 ) -> AsyncGenerator[type[FakeStick]]:
     """Patch the stick and the poll timings for the duration of a test."""
     FakeStick.instances.clear()
@@ -93,6 +94,9 @@ async def fake_stick(
             coordinator_module, "STARTUP_STATUS_TIMEOUT", startup_status_timeout
         ),
         patch.object(coordinator_module, "STATUS_TIMEOUT", status_timeout),
+        patch.object(
+            coordinator_module, "COVER_STATUS_TIMEOUT", cover_status_timeout
+        ),
         patch.object(
             coordinator_module,
             "STARTUP_STATUS_REQUEST_GAP",

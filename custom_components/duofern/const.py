@@ -62,6 +62,12 @@ INIT_RETRY_COUNT: Final = 4
 PAIR_TIMEOUT: Final = 60.0
 REMOTE_PAIR_TIMEOUT: Final = 10.0  # seconds to wait for CC/AA/BB after remotePair
 STATUS_TIMEOUT: Final = 30.0
+# Covers: interval of the fallback status poll after a command ACK
+# (810003CC). Longer than STATUS_TIMEOUT so that a poll does not hit a cover
+# that is still moving: a Rohrmotor (0x49) answers a status request during
+# the movement with its current position and "moving" stop, a RolloTron
+# (0x61) does not answer at all until the movement ends (logs 2026-12-09).
+COVER_STATUS_TIMEOUT: Final = 120.0
 STATUS_RETRY_COUNT: Final = 4  # retries after ACK 810003CC (from FHEM)
 
 # Startup status poll, from 30_DUOFERN.pm DUOFERN_Define:
@@ -119,6 +125,9 @@ CONF_SERIAL_PORT: Final = "serial_port"
 CONF_DEVICE_CODE: Final = "system_code"
 CONF_PAIRED_DEVICES: Final = "paired_devices"
 CONF_AUTO_DISCOVER: Final = "auto_discover"
+# Option: do not send up/down/dawn/dusk to a cover that is already in the
+# position the command would move it to.
+CONF_SKIP_COVER_AT_TARGET: Final = "skip_cover_command_at_target"
 
 # ---------------------------------------------------------------------------
 # Device type registry

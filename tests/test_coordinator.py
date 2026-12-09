@@ -11,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.duofern.const import (
+    COVER_STATUS_TIMEOUT,
     CONF_AUTO_DISCOVER,
     CONF_DEVICE_CODE,
     CONF_PAIRED_DEVICES,
@@ -981,8 +982,10 @@ async def test_handle_cmd_ack_returns_early_for_e1(hass: HomeAssistant) -> None:
     mock_timeout.assert_not_called()
 
 
-async def test_handle_cmd_ack_returns_early_for_cover(hass: HomeAssistant) -> None:
-    """_handle_cmd_ack does NOT start status timeout for cover devices."""
+async def test_handle_cmd_ack_polls_cover_with_cover_interval(
+    hass: HomeAssistant,
+) -> None:
+    """_handle_cmd_ack polls covers after COVER_STATUS_TIMEOUT."""
     entry = _make_entry()
     entry.add_to_hass(hass)
     coordinator = _make_coordinator(hass, entry)
@@ -998,7 +1001,7 @@ async def test_handle_cmd_ack_returns_early_for_cover(hass: HomeAssistant) -> No
     ):
         coordinator._handle_cmd_ack(bytearray(22))
 
-    mock_timeout.assert_not_called()
+    mock_timeout.assert_called_once_with(cover_id, interval=COVER_STATUS_TIMEOUT)
 
 
 async def test_handle_cmd_ack_starts_timeout_for_switch(hass: HomeAssistant) -> None:
@@ -1589,6 +1592,7 @@ async def test_async_cover_up_calls_stick(hass: HomeAssistant) -> None:
     coordinator._stick = mock_stick
     device_id = DuoFernId.from_hex(MOCK_DEVICE_CODE_COVER)
 
+    coordinator.data.devices[MOCK_DEVICE_CODE_COVER].status.readings["position"] = 50
     await coordinator.async_cover_up(device_id)
 
     mock_stick.send_command.assert_called_once()
@@ -1605,6 +1609,7 @@ async def test_async_cover_down_calls_stick(hass: HomeAssistant) -> None:
     coordinator._stick = mock_stick
     device_id = DuoFernId.from_hex(MOCK_DEVICE_CODE_COVER)
 
+    coordinator.data.devices[MOCK_DEVICE_CODE_COVER].status.readings["position"] = 50
     await coordinator.async_cover_down(device_id)
 
     mock_stick.send_command.assert_called_once()

@@ -25,6 +25,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.duofern.config_flow import _parse_device_codes
 from custom_components.duofern.const import (
     CONF_AUTO_DISCOVER,
+    CONF_SKIP_COVER_AT_TARGET,
     CONF_DEVICE_CODE,
     CONF_PAIRED_DEVICES,
     CONF_SERIAL_PORT,
@@ -556,10 +557,39 @@ async def test_options_update_devices_and_auto_discover(
         {CONF_PAIRED_DEVICES: "406b2d 436c1a,436C1A", CONF_AUTO_DISCOVER: True},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == {CONF_AUTO_DISCOVER: True}
-    assert mock_config_entry.options == {CONF_AUTO_DISCOVER: True}
+    assert result["data"] == {
+        CONF_AUTO_DISCOVER: True,
+        CONF_SKIP_COVER_AT_TARGET: False,
+    }
+    assert mock_config_entry.options == {
+        CONF_AUTO_DISCOVER: True,
+        CONF_SKIP_COVER_AT_TARGET: False,
+    }
     assert mock_config_entry.data[CONF_PAIRED_DEVICES] == ["406B2D", "436C1A"]
     assert mock_config_entry.data[CONF_SERIAL_PORT] == MOCK_PORT
+
+
+async def test_options_skip_cover_at_target(
+    hass: HomeAssistant, mock_config_entry: MockConfigEntry
+) -> None:
+    """The cover option is saved and offered with its current value."""
+    mock_config_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            CONF_PAIRED_DEVICES: "406B2D",
+            CONF_AUTO_DISCOVER: False,
+            CONF_SKIP_COVER_AT_TARGET: True,
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_SKIP_COVER_AT_TARGET] is True
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    schema = result["data_schema"].schema
+    key = next(k for k in schema if k == CONF_SKIP_COVER_AT_TARGET)
+    assert key.default() is True
 
 
 async def test_options_clear_device_list(
@@ -597,7 +627,10 @@ async def test_options_invalid_code(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_config_entry.data[CONF_PAIRED_DEVICES] == ["406B2D", "436C1A"]
-    assert mock_config_entry.options == {CONF_AUTO_DISCOVER: True}
+    assert mock_config_entry.options == {
+        CONF_AUTO_DISCOVER: True,
+        CONF_SKIP_COVER_AT_TARGET: False,
+    }
 
 
 # ---------------------------------------------------------------------------

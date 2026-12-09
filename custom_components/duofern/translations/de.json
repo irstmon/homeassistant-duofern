@@ -58,11 +58,13 @@
         "description": "Bearbeiten Sie die Liste der gekoppelten DuoFern-Gerätecodes. Die Integration wird nach dem Speichern neu geladen.",
         "data": {
           "paired_devices": "Gerätecodes",
-          "auto_discover": "Unbekannte Geräte automatisch entdecken"
+          "auto_discover": "Unbekannte Geräte automatisch entdecken",
+          "skip_cover_command_at_target": "Rollladen-Befehle überspringen, die schon erfüllt sind"
         },
         "data_description": {
           "paired_devices": "Kommagetrennte Liste von 6-stelligen Hex-Gerätecodes (z. B. 406B0D, 4090EA, 40B689). Dies sind die Codes Ihrer DuoFern-Geräte. Von einem 10-stelligen Code hier nur die ersten 6 Stellen eingeben; alle 10 Stellen werden nur für \"Gerät per Code anmelden\" gebraucht.",
-          "auto_discover": "Wenn aktiviert, erscheinen DuoFern-Geräte die Frames senden aber noch nicht in der Geräteliste sind im HA-Eingang."
+          "auto_discover": "Wenn aktiviert, erscheinen DuoFern-Geräte die Frames senden aber noch nicht in der Geräteliste sind im HA-Eingang.",
+          "skip_cover_command_at_target": "Wenn aktiviert, werden Öffnen/Schließen, Morgendämmerung und Abenddämmerung nicht an einen Rollladen gesendet, der schon in der Position steht, in die der Befehl ihn fahren würde (ganz offen, ganz geschlossen oder bei Morgendämmerung mit Sonnenmodus auf seiner Sonnenposition). Manche Motoren zucken bei so einem Befehl kurz. Verwendet wird die in Home Assistant bekannte Position; ist sie unbekannt, wird der Befehl immer gesendet."
         }
       }
     }

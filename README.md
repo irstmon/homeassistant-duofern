@@ -87,6 +87,8 @@ Code anywhere](#i-dont-have-fhem-and-cant-find-my-system-code-anywhere) above.
 
 Go to **Settings → Devices & Services → DuoFern → Configure** to add or remove device codes (6 digits, same rule as above) or to switch [Automatic Device Discovery](#automatic-device-discovery) on or off. The integration reloads automatically.
 
+The same dialog has the option **"Skip cover commands that are already fulfilled"** (off by default). When it is on, open/close, dawn and dusk are not sent to a roller shutter that is already where the command would move it: fully open for open and dawn, fully closed for close and dusk, and at its sun position for dawn while sun mode is on. Some motors twitch briefly on such a command. The decision uses the position Home Assistant knows from the last status frame; if no position is known, the command is always sent. Commands that the device ignores for other reasons (dawn/dusk automatic off, manual mode on) are still sent.
+
 ### Changing the Serial Connection
 
 To change the serial port or network URL after initial setup, go to **Settings → Devices & Services → DuoFern → ⋮ → Reconfigure**. The form pre-fills the current value. A new port or URL is opened and checked for a DuoFern stick before saving. If you keep the port the integration is currently using, it is accepted without a check (Home Assistant opens serial ports exclusively, so the running integration's port can not be opened a second time) and the integration reloads. The system code and paired device list are not affected.

@@ -58,11 +58,13 @@
         "description": "Edit the list of paired DuoFern device codes. The integration will reload after saving.",
         "data": {
           "paired_devices": "Device Codes",
-          "auto_discover": "Automatically discover unknown devices"
+          "auto_discover": "Automatically discover unknown devices",
+          "skip_cover_command_at_target": "Skip cover commands that are already fulfilled"
         },
         "data_description": {
           "paired_devices": "Comma-separated list of 6-digit hex device codes (e.g. 406B0D, 4090EA, 40B689). These are the codes of your DuoFern devices. Of a 10-digit code enter only the first 6 digits here; all 10 digits are only needed for \"Pair by Code\".",
-          "auto_discover": "When enabled, DuoFern devices that send frames but are not yet in the device list will appear in the HA inbox."
+          "auto_discover": "When enabled, DuoFern devices that send frames but are not yet in the device list will appear in the HA inbox.",
+          "skip_cover_command_at_target": "When enabled, open/close, dawn and dusk are not sent to a roller shutter that is already in the position the command would move it to (fully open, fully closed, or at its sun position for dawn with sun mode on). Some motors twitch briefly on such a command. The position known to Home Assistant is used; if it is unknown, the command is always sent."
         }
       }
     }

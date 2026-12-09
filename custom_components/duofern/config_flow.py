@@ -31,6 +31,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_AUTO_DISCOVER,
+    CONF_SKIP_COVER_AT_TARGET,
     CONF_DEVICE_CODE,
     CONF_PAIRED_DEVICES,
     CONF_SERIAL_PORT,
@@ -372,6 +373,7 @@ class DuoFernOptionsFlow(OptionsFlow):
             else:
                 # Update entry.data with new device list
                 auto_discover: bool = user_input.get(CONF_AUTO_DISCOVER, False)
+                skip_at_target: bool = user_input.get(CONF_SKIP_COVER_AT_TARGET, False)
                 self.hass.config_entries.async_update_entry(
                     self.config_entry,
                     data={
@@ -384,7 +386,12 @@ class DuoFernOptionsFlow(OptionsFlow):
                 # already-saved new data. No explicit async_reload needed here —
                 # calling it before async_create_entry would reload with the
                 # old options (auto_discover not yet saved).
-                return self.async_create_entry(data={CONF_AUTO_DISCOVER: auto_discover})
+                return self.async_create_entry(
+                    data={
+                        CONF_AUTO_DISCOVER: auto_discover,
+                        CONF_SKIP_COVER_AT_TARGET: skip_at_target,
+                    }
+                )
 
         # Pre-fill with current device codes
         current_codes: list[str] = self.config_entry.data.get(CONF_PAIRED_DEVICES, [])
@@ -393,11 +400,17 @@ class DuoFernOptionsFlow(OptionsFlow):
         current_auto_discover: bool = self.config_entry.options.get(
             CONF_AUTO_DISCOVER, False
         )
+        current_skip_at_target: bool = self.config_entry.options.get(
+            CONF_SKIP_COVER_AT_TARGET, False
+        )
 
         data_schema = vol.Schema(
             {
                 vol.Optional(CONF_PAIRED_DEVICES, default=default_value): str,
                 vol.Required(CONF_AUTO_DISCOVER, default=current_auto_discover): bool,
+                vol.Required(
+                    CONF_SKIP_COVER_AT_TARGET, default=current_skip_at_target
+                ): bool,
             }
         )
 

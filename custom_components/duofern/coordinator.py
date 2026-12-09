@@ -64,6 +64,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AUTO_DISCOVER,
+    CONF_SKIP_COVER_AT_TARGET,
+    COVER_STATUS_TIMEOUT,
     CONF_PAIRED_DEVICES,
     DEVICE_CHANNELS,
     DOMAIN,
@@ -1286,17 +1288,15 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             state.hsa_force_reply_sent = False
         if device_code.device_type == 0xE1:
             return
-        # Cover devices send their own status frame when movement ends —
-        # no polling needed. Polling immediately after CC returns the current
-        # (pre-movement) position, which would wipe the optimistic moving state.
-        if device_code.is_cover:
-            return
-        # Same for the cover channel of a multi-channel device (Umweltsensor
+        # Covers send their own status frame when a movement ends. They are
+        # polled as well (FHEM does the same for every device but 0xE1), so
+        # that a lost end-of-movement frame or a cover that did not move does
+        # not leave the optimistic moving state behind. The longer interval
+        # keeps the poll away from covers that are still moving. This also
+        # covers the cover channel of a multi-channel device (Umweltsensor
         # 0x69 channel 01); the 6-digit code alone is not recognised as a cover.
-        if any(
-            s.channel is not None and device_code.with_channel(s.channel).is_cover
-            for s in self._states_for(device_code)
-        ):
+        if self._is_cover_device(device_code):
+            self._start_status_timeout(device_code, interval=COVER_STATUS_TIMEOUT)
             return
         # FHEM: InternalTimer(+60s, DUOFERN_StatusTimeout, count=4)
         # Start a fallback timer: poll once every STATUS_TIMEOUT seconds,
@@ -1489,10 +1489,34 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
                 state.hsa_force_reply_sent = False
                 self.hass.async_create_task(self._send_stick_unfreeze(device_code))
             return
-        self._start_status_timeout(device_code, restart=False)
+        # BB does not reliably mean "rejected" (see the boost guards above:
+        # a boost ON got BB and the device did start boosting). A cover that
+        # got BB on a movement command may therefore be moving. While the
+        # optimistic moving state is set it is polled with the cover interval,
+        # so that the poll does not hit the running movement.
+        interval = None
+        if self._is_cover_device(device_code) and any(
+            s.status.moving in ("up", "down") for s in self._states_for(device_code)
+        ):
+            interval = COVER_STATUS_TIMEOUT
+        self._start_status_timeout(device_code, restart=False, interval=interval)
+
+    def _is_cover_device(self, device_code: DuoFernId) -> bool:
+        """Return whether an ACK frame's 6-digit code belongs to a cover.
+
+        Also true for the cover channel of a multi-channel device (Umweltsensor
+        0x69 channel 01); the 6-digit code alone is not recognised as a cover.
+        """
+        return device_code.is_cover or any(
+            s.channel is not None and device_code.with_channel(s.channel).is_cover
+            for s in self._states_for(device_code)
+        )
 
     def _start_status_timeout(
-        self, device_code: DuoFernId, restart: bool = True
+        self,
+        device_code: DuoFernId,
+        restart: bool = True,
+        interval: float | None = None,
     ) -> None:
         """Start the FHEM-style fallback status-poll timer after CC/AA/BB.
 
@@ -1511,6 +1535,9 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         reachable; restarting the loop each time would poll the device every
         STATUS_TIMEOUT seconds without end. This way an unreachable device is
         asked at most STATUS_RETRY_COUNT times per loop.
+
+        interval replaces STATUS_TIMEOUT (covers after a command ACK use
+        COVER_STATUS_TIMEOUT).
         """
         # For a multi-channel device the task is kept on its first channel
         # state; _handle_status cancels the task of every channel state.
@@ -1526,7 +1553,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             return
         self._cancel_status_timeout(state)
         state.status_timeout_task = self.hass.async_create_task(
-            self._status_timeout_loop(device_code)
+            self._status_timeout_loop(device_code, interval)
         )
 
     def async_start_startup_status_poll(self) -> None:
@@ -1772,16 +1799,20 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             state.status_timeout_task.cancel()
         state.status_timeout_task = None
 
-    async def _status_timeout_loop(self, device_code: DuoFernId) -> None:
+    async def _status_timeout_loop(
+        self, device_code: DuoFernId, interval: float | None = None
+    ) -> None:
         """Fallback poll loop — runs until status received or retries exhausted.
 
         Mirrors DUOFERN_StatusTimeout in 30_DUOFERN.pm:
           wait STATUS_TIMEOUT seconds, send one status request,
           decrement count, schedule next timer if count > 0.
         """
+        if interval is None:
+            interval = STATUS_TIMEOUT
         try:
             for attempt in range(1, STATUS_RETRY_COUNT + 1):
-                await asyncio.sleep(STATUS_TIMEOUT)
+                await asyncio.sleep(interval)
                 _LOGGER.debug(
                     "Status timeout poll %d/%d for %s",
                     attempt,
@@ -1792,7 +1823,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             # Stay alive until the response to the last request has arrived,
             # so that a missing ACK for it does not start a new loop
             # (see _start_status_timeout, restart=False).
-            await asyncio.sleep(STATUS_TIMEOUT)
+            await asyncio.sleep(interval)
         except asyncio.CancelledError:
             _LOGGER.debug(
                 "Status timeout cancelled for %s (status frame received)",
@@ -2228,16 +2259,14 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
 
         From 30_DUOFERN.pm: up => "0701tt00000000000000"
         """
-        await self._send_cover(device_code, CoverCommand.UP)
-        self._set_moving(device_code, "up")
+        await self._send_cover_move(device_code, CoverCommand.UP, "up")
 
     async def async_cover_down(self, device_code: DuoFernId) -> None:
         """Move cover down (close).
 
         From 30_DUOFERN.pm: down => "0703tt00000000000000"
         """
-        await self._send_cover(device_code, CoverCommand.DOWN)
-        self._set_moving(device_code, "down")
+        await self._send_cover_move(device_code, CoverCommand.DOWN, "down")
 
     async def async_cover_stop(self, device_code: DuoFernId) -> None:
         """Stop cover movement.
@@ -2275,8 +2304,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
 
         FHEM command: set DEVICENAME dusk
         """
-        await self._send_cover(device_code, CoverCommand.DUSK)
-        self._set_moving(device_code, "down")
+        await self._send_cover_move(device_code, CoverCommand.DUSK, "dusk")
 
     async def async_cover_dawn(self, device_code: DuoFernId) -> None:
         """Move cover to dawn position (programmed in device).
@@ -2286,8 +2314,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
 
         FHEM command: set DEVICENAME dawn
         """
-        await self._send_cover(device_code, CoverCommand.DAWN)
-        self._set_moving(device_code, "up")
+        await self._send_cover_move(device_code, CoverCommand.DAWN, "dawn")
 
     async def _send_cover(
         self,
@@ -2327,6 +2354,37 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             return int(device_code.channel, 16)
         except ValueError:
             return channel
+
+    async def _send_cover_move(
+        self, device_code: DuoFernId, command: CoverCommand, cmd: str
+    ) -> None:
+        """Send up/down/dawn/dusk and set the optimistic moving state.
+
+        For covers the moving state is only set when the cover will move
+        (_cover_move_expected). With the option CONF_SKIP_COVER_AT_TARGET the
+        command is not sent at all when the cover is already where the command
+        would move it to. Other devices that get dawn/dusk (switch and dimmer
+        actors) keep the previous behaviour.
+        """
+        direction = "up" if cmd in ("up", "dawn") else "down"
+        state = self.data.devices.get(device_code.full_hex)
+        if state is None or not device_code.is_cover:
+            await self._send_cover(device_code, command)
+            self._set_moving(device_code, direction)
+            return
+        moves, at_target = _cover_move_expected(state.status.readings, cmd)
+        if at_target and self.config_entry.options.get(
+            CONF_SKIP_COVER_AT_TARGET, False
+        ):
+            _LOGGER.debug(
+                "Cover %s already at the target of %s, command not sent",
+                device_code.full_hex,
+                cmd,
+            )
+            return
+        await self._send_cover(device_code, command)
+        if moves:
+            self._set_moving(device_code, direction)
 
     def _set_moving(self, device_code: DuoFernId, moving: str) -> None:
         """Optimistically set moving state before status arrives.
@@ -4129,3 +4187,53 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
                 }
             result[hex_code] = entry
         return result
+
+
+def _cover_move_expected(readings: dict[str, Any], cmd: str) -> tuple[bool, bool]:
+    """Return (moves, at_target) for up/down/dawn/dusk sent to a cover.
+
+    moves: the cover is expected to move, so the optimistic moving state is
+    set. From 30_DUOFERN.pm DUOFERN_Set:
+      dawn: moving up   if dawnAutomatic on and position > 0
+      dusk: moving down if duskAutomatic on and 0 <= position < 100
+      up:   moving up   if position > 0
+      down: moving down if 0 <= position < 100
+    (position -1 = unknown; the timer condition holds, commands are sent with
+    timer flag 00). In addition, deviating from FHEM:
+      - no movement for dawn/dusk while manualMode is on (FHEM commandref:
+        manual mode ignores all automatic functions),
+      - no movement for dawn with sunMode on while the cover is exactly at
+        its sunPosition (observed on a real cover, 2026-12-09).
+
+    at_target: the cover is already where the command would move it to:
+    fully open for up/dawn, fully closed for down/dusk, and at the
+    sunPosition for dawn with sunMode on. Unknown position is never at the
+    target.
+
+    position is stored DuoFern-native (0 = open, 100 = closed), sunPosition
+    in Home Assistant direction (100 - raw), hence the conversion.
+    """
+    position = readings.get("position")
+    if not isinstance(position, (int, float)):
+        return False, False
+    manual = readings.get("manualMode") == "on"
+    if cmd in ("up", "dawn"):
+        sun_position = readings.get("sunPosition")
+        at_sun = (
+            cmd == "dawn"
+            and readings.get("sunMode") == "on"
+            and isinstance(sun_position, (int, float))
+            and position == 100 - sun_position
+        )
+        at_target = position == 0 or at_sun
+        moves = position > 0 and not at_sun
+        if cmd == "dawn":
+            moves = (
+                moves and readings.get("dawnAutomatic", "on") == "on" and not manual
+            )
+        return moves, at_target
+    at_target = position == 100
+    moves = 0 <= position < 100
+    if cmd == "dusk":
+        moves = moves and readings.get("duskAutomatic", "on") == "on" and not manual
+    return moves, at_target
