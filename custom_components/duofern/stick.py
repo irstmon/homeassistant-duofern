@@ -65,6 +65,7 @@ class DuoFernStick:
         paired_devices: list[DuoFernId],
         message_callback: Callable[[bytearray], None],
         error_callback: Callable[[Exception], None] | None = None,
+        connection_lost_callback: Callable[[Exception | None], None] | None = None,
     ) -> None:
         """Initialize the stick manager.
 
@@ -76,12 +77,18 @@ class DuoFernStick:
             error_callback:   Optional callback invoked when the send queue task
                               crashes. Used by the coordinator to trigger a reconnect.
                               Signature: (exc: Exception) -> None
+            connection_lost_callback: Optional callback invoked when the serial
+                              connection closes while the stick is initialised
+                              and disconnect() was not called (e.g. a network
+                              serial server resets the TCP connection).
+                              Signature: (exc: Exception | None) -> None
         """
         self._port = port
         self._system_code = system_code
         self._paired_devices = paired_devices
         self._message_callback = message_callback
         self._on_error = error_callback
+        self._on_lost = connection_lost_callback
 
         self._transport: asyncio.Transport | None = None
         self._serial_protocol: DuoFernSerialProtocol | None = None
@@ -119,7 +126,9 @@ class DuoFernStick:
             self._serial_protocol,
         ) = await create_serial_connection(
             loop,
-            lambda: DuoFernSerialProtocol(self._on_frame_received),
+            lambda: DuoFernSerialProtocol(
+                self._on_frame_received, self._on_connection_lost
+            ),
             self._port,
             baudrate=SERIAL_BAUDRATE,
             bytesize=serial.EIGHTBITS,
@@ -213,6 +222,20 @@ class DuoFernStick:
             )
             if self._on_error:
                 self._on_error(exc)
+
+    def _on_connection_lost(self, exc: Exception | None) -> None:
+        """Handle the end of the serial connection reported by the protocol.
+
+        Ignored while disconnect() is running (the close was requested) and
+        before the init handshake is complete (connect() fails on its own and
+        the setup reports the error).
+        """
+        self._connected = False
+        if self._closing or not self._initialized:
+            return
+        self._initialized = False
+        if self._on_lost:
+            self._on_lost(exc)
 
     async def send_command(self, frame: bytearray) -> None:
         """Enqueue a command frame for sending.
@@ -489,9 +512,11 @@ class DuoFernSerialProtocol(asyncio.Protocol):
     def __init__(
         self,
         frame_callback: Callable[[bytearray], None],
+        lost_callback: Callable[[Exception | None], None] | None = None,
     ) -> None:
         """Initialize the serial protocol handler."""
         self._frame_callback = frame_callback
+        self._lost_callback = lost_callback
         # Set by connection_lost(): the transport has closed the port.
         self.closed = asyncio.Event()
         self._buffer = bytearray()
@@ -515,6 +540,8 @@ class DuoFernSerialProtocol(asyncio.Protocol):
         else:
             _LOGGER.debug("Serial connection closed")
         self.closed.set()
+        if self._lost_callback is not None:
+            self._lost_callback(exc)
 
     def data_received(self, data: bytes) -> None:
         """Called when data arrives from the serial port.

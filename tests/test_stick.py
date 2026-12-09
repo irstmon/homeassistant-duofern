@@ -729,3 +729,79 @@ async def test_send_and_wait_returns_none_when_no_protocol() -> None:
     stick._serial_protocol = None
     result = await stick._send_and_wait(bytearray(FRAME_SIZE_BYTES))
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Connection lost while in operation
+# ---------------------------------------------------------------------------
+
+
+def test_protocol_connection_lost_calls_lost_callback():
+    """connection_lost passes the exception on to the lost callback."""
+    lost = MagicMock()
+    proto = DuoFernSerialProtocol(frame_callback=MagicMock(), lost_callback=lost)
+    err = ConnectionResetError(104, "Connection reset by peer")
+    proto.connection_lost(err)
+    lost.assert_called_once_with(err)
+    assert proto.closed.is_set()
+
+
+def test_stick_connection_lost_in_operation_calls_callback():
+    """A lost connection of an initialised stick is reported once."""
+    lost = MagicMock()
+    stick = DuoFernStick(
+        port=MOCK_PORT,
+        system_code=DuoFernId.from_hex(MOCK_SYSTEM_CODE),
+        paired_devices=[],
+        message_callback=MagicMock(),
+        connection_lost_callback=lost,
+    )
+    stick._connected = True
+    stick._initialized = True
+    err = ConnectionResetError(104, "Connection reset by peer")
+    stick._on_connection_lost(err)
+    stick._on_connection_lost(err)
+    lost.assert_called_once_with(err)
+    assert stick.connected is False
+
+
+def test_stick_connection_lost_during_disconnect_is_ignored():
+    """The close requested by disconnect() is not reported as lost."""
+    lost = MagicMock()
+    stick = DuoFernStick(
+        port=MOCK_PORT,
+        system_code=DuoFernId.from_hex(MOCK_SYSTEM_CODE),
+        paired_devices=[],
+        message_callback=MagicMock(),
+        connection_lost_callback=lost,
+    )
+    stick._connected = True
+    stick._initialized = True
+    stick._closing = True
+    stick._on_connection_lost(None)
+    lost.assert_not_called()
+
+
+def test_stick_connection_lost_before_init_is_ignored():
+    """A lost connection during the init handshake is left to connect()."""
+    lost = MagicMock()
+    stick = DuoFernStick(
+        port=MOCK_PORT,
+        system_code=DuoFernId.from_hex(MOCK_SYSTEM_CODE),
+        paired_devices=[],
+        message_callback=MagicMock(),
+        connection_lost_callback=lost,
+    )
+    stick._connected = True
+    stick._on_connection_lost(OSError("reset"))
+    lost.assert_not_called()
+    assert stick._connected is False
+
+
+def test_stick_connection_lost_without_callback():
+    """Without a callback a lost connection only resets the state."""
+    stick = _make_stick()
+    stick._connected = True
+    stick._initialized = True
+    stick._on_connection_lost(OSError("reset"))
+    assert stick.connected is False

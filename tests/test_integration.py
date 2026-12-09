@@ -163,6 +163,47 @@ async def test_setup_failure_closes_the_port(hass: HomeAssistant) -> None:
         assert FakeStick.instances[0].closed
 
 
+async def test_connection_lost_reloads_and_reconnects(hass: HomeAssistant) -> None:
+    """A lost stick connection reloads the entry and opens a new connection.
+
+    User report (ser2net / ESP32 stick emulation): after the TCP reset
+    ("Connection reset by peer") commands went to the closed port until the
+    integration was reloaded by hand.
+    """
+    async with fake_stick():
+        entry = make_entry(hass, ["40A1B2"])
+        await setup_entry(hass, entry)
+        first = FakeStick.instances[0]
+
+        first.connection_lost_callback(ConnectionResetError(104, "reset"))
+        await hass.async_block_till_done()
+
+        assert entry.state is ConfigEntryState.LOADED
+        assert first.closed
+        assert len(FakeStick.instances) == 2
+        assert not FakeStick.instances[1].closed
+        await unload_entry(hass, entry)
+
+
+async def test_connection_lost_stick_not_back_yet(hass: HomeAssistant) -> None:
+    """If the stick is not reachable yet, the reload ends in SETUP_RETRY."""
+
+    class OnceStick(FakeStick):
+        async def connect(self) -> None:
+            if len(FakeStick.instances) > 1:
+                raise ConnectionError("init failed")
+
+    async with fake_stick(OnceStick):
+        entry = make_entry(hass, ["40A1B2"])
+        await setup_entry(hass, entry)
+
+        FakeStick.instances[0].connection_lost_callback(OSError("reset"))
+        await hass.async_block_till_done()
+
+        assert entry.state is ConfigEntryState.SETUP_RETRY
+        assert FakeStick.instances[1].closed
+
+
 async def test_startup_does_not_wait_for_the_status_poll(hass: HomeAssistant) -> None:
     """The startup poll runs in the background; setup returns at once."""
     async with fake_stick(startup_status_timeout=5.0):

@@ -53,7 +53,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY
+from homeassistant.config_entries import SOURCE_INTEGRATION_DISCOVERY, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
@@ -447,6 +447,7 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             paired_devices=self._paired_devices,
             message_callback=self._on_message,
             error_callback=self._on_stick_queue_error,
+            connection_lost_callback=self._on_connection_lost,
         )
         await self._stick.connect()
         _LOGGER.info(
@@ -1351,6 +1352,31 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         _LOGGER.warning("Stick reports NOT INITIALIZED — scheduling reconnect")
         self._reconnecting = True
         self.hass.async_create_task(self._reconnect())
+
+    @callback
+    def _on_connection_lost(self, exc: Exception | None) -> None:
+        """Reload the config entry after the connection to the stick was lost.
+
+        Called by DuoFernStick when the serial connection closes while the
+        stick is in operation, e.g. a network serial server (ser2net, ESP32)
+        resets the TCP connection or a USB stick is unplugged. Without this,
+        commands were written to the closed port until the integration was
+        reloaded by hand.
+
+        The reload opens the port again and runs the full init sequence. If
+        the stick is not reachable yet, setup raises ConfigEntryNotReady and
+        Home Assistant retries it with increasing delay. Same pattern as the
+        core integrations rfxtrx and zwave_js.
+        """
+        entry = self.config_entry
+        if self.hass.is_stopping or entry.state is not ConfigEntryState.LOADED:
+            return
+        _LOGGER.warning(
+            "Connection to DuoFern stick on %s lost (%s), reloading integration",
+            self._serial_port,
+            exc,
+        )
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
 
     def _on_stick_queue_error(self, exc: Exception) -> None:
         """Handle an unexpected crash of the stick's send queue task.

@@ -43,9 +43,11 @@ class FakeStick:
         paired_devices: Any = None,
         message_callback: Any = None,
         error_callback: Any = None,
+        connection_lost_callback: Any = None,
     ) -> None:
         self.sent: list[str] = []
         self.message_callback = message_callback
+        self.connection_lost_callback = connection_lost_callback
         self.closed = False
         FakeStick.instances.append(self)
 

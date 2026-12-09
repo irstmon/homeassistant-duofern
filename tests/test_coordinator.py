@@ -5,6 +5,7 @@ import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant.common import MockConfigEntry
@@ -1074,6 +1075,81 @@ async def test_handle_not_initialized_skips_when_already_reconnecting(
 
     # _reconnect should NOT be called since guard prevents it
     mock_r.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _on_connection_lost
+# ---------------------------------------------------------------------------
+
+
+async def test_connection_lost_reloads_loaded_entry(hass: HomeAssistant) -> None:
+    """A lost stick connection schedules a reload of the loaded entry."""
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    coordinator = _make_coordinator(hass, entry)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        coordinator._on_connection_lost(ConnectionResetError(104, "reset"))
+
+    reload.assert_called_once_with(entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        ConfigEntryState.SETUP_IN_PROGRESS,
+        ConfigEntryState.UNLOAD_IN_PROGRESS,
+        ConfigEntryState.NOT_LOADED,
+    ],
+)
+async def test_connection_lost_ignored_when_entry_not_loaded(
+    hass: HomeAssistant, state: ConfigEntryState
+) -> None:
+    """No reload while the entry is being set up, unloaded or not loaded."""
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, state)
+    coordinator = _make_coordinator(hass, entry)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        coordinator._on_connection_lost(OSError("reset"))
+
+    reload.assert_not_called()
+
+
+async def test_connection_lost_ignored_while_stopping(hass: HomeAssistant) -> None:
+    """No reload while Home Assistant is stopping."""
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    coordinator = _make_coordinator(hass, entry)
+
+    with (
+        patch.object(type(hass), "is_stopping", new=True),
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+    ):
+        coordinator._on_connection_lost(OSError("reset"))
+
+    reload.assert_not_called()
+
+
+async def test_connect_passes_connection_lost_callback(hass: HomeAssistant) -> None:
+    """async_connect hands _on_connection_lost to the stick."""
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+    coordinator = _make_coordinator(hass, entry)
+
+    with patch(
+        "custom_components.duofern.coordinator.DuoFernStick"
+    ) as stick_cls:
+        stick_cls.return_value.connect = AsyncMock()
+        await coordinator.async_connect()
+
+    assert (
+        stick_cls.call_args.kwargs["connection_lost_callback"]
+        == coordinator._on_connection_lost
+    )
 
 
 # ---------------------------------------------------------------------------
