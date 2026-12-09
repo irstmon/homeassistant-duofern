@@ -180,9 +180,9 @@ class DuoFernDeviceState:
 
     # Covers only: per-cover option "timer flag for move commands", set by
     # DuoFernCoverTimerFlagSwitch (switch.py) and stored in Home Assistant
-    # only. When True, up/down/position are sent with the timer flag
-    # (tt = 01, FHEM "set <dev> up|down|position <n> timer") while
-    # timeAutomatic is on, see DuoFernCoordinator._cover_timer().
+    # only. When True, up/down/position are always sent with the timer flag
+    # (tt = 01, FHEM "set <dev> up|down|position <n> timer"), see
+    # DuoFernCoordinator._cover_timer().
     cover_timer_flag: bool = False
 
     # User's intended boost duration as set via the slider (number entity).
@@ -2364,23 +2364,15 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         command is only executed if timeAutomatic is on. dusk/dawn always
         carry 01 in the same byte ("070901FF...", "071301FF...").
 
-        The flag is only used while the cover reports timeAutomatic "on".
-        With timeAutomatic off or unknown the command is sent without the
-        flag, so the cover still moves (deviation from FHEM, which would send
-        the flag and the device would ignore the command).
+        With the option on the flag is always sent, also with timeAutomatic
+        off (as FHEM): the device then ignores the command. This is wanted,
+        e.g. manual mode switches timeAutomatic off and the cover must not
+        move on a timer command (observed by the maintainer on his covers).
+        The optimistic moving state follows FHEM for this case, see
+        _cover_move_expected().
         """
         state = self.data.devices.get(device_code.full_hex)
-        if state is None or not state.cover_timer_flag:
-            return False
-        time_automatic = state.status.readings.get("timeAutomatic")
-        if time_automatic == "on":
-            return True
-        _LOGGER.debug(
-            "Cover %s: timer flag not used, timeAutomatic is %s",
-            device_code.full_hex,
-            time_automatic,
-        )
-        return False
+        return state is not None and state.cover_timer_flag
 
     @staticmethod
     def _frame_channel(device_code: DuoFernId, channel: int = 1) -> int:
@@ -2423,7 +2415,9 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
             await self._send_cover(device_code, command)
             self._set_moving(device_code, direction)
             return
-        moves, at_target = _cover_move_expected(state.status.readings, cmd)
+        moves, at_target = _cover_move_expected(
+            state.status.readings, cmd, timer=timer
+        )
         if at_target and self.config_entry.options.get(
             CONF_SKIP_COVER_AT_TARGET, False
         ):
@@ -4240,7 +4234,9 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         return result
 
 
-def _cover_move_expected(readings: dict[str, Any], cmd: str) -> tuple[bool, bool]:
+def _cover_move_expected(
+    readings: dict[str, Any], cmd: str, timer: bool = False
+) -> tuple[bool, bool]:
     """Return (moves, at_target) for up/down/dawn/dusk sent to a cover.
 
     moves: the cover is expected to move, so the optimistic moving state is
@@ -4249,8 +4245,11 @@ def _cover_move_expected(readings: dict[str, Any], cmd: str) -> tuple[bool, bool
       dusk: moving down if duskAutomatic on and 0 <= position < 100
       up:   moving up   if position > 0
       down: moving down if 0 <= position < 100
-    (position -1 = unknown; the timer condition holds, commands are sent with
-    timer flag 00). In addition, deviating from FHEM:
+    (position -1 = unknown). up/down sent with the timer flag (timer=True)
+    only move while timeAutomatic is on:
+      if ($timer eq "00" || $timeAutomatic eq "on") { ... up/down ... }
+    with timeAutomatic defaulting to "on" when unknown. In addition,
+    deviating from FHEM:
       - no movement for dawn/dusk while manualMode is on (FHEM commandref:
         manual mode ignores all automatic functions),
       - no movement for dawn with sunMode on while the cover is exactly at
@@ -4282,9 +4281,13 @@ def _cover_move_expected(readings: dict[str, Any], cmd: str) -> tuple[bool, bool
             moves = (
                 moves and readings.get("dawnAutomatic", "on") == "on" and not manual
             )
+        elif timer:
+            moves = moves and readings.get("timeAutomatic", "on") == "on"
         return moves, at_target
     at_target = position == 100
     moves = 0 <= position < 100
     if cmd == "dusk":
         moves = moves and readings.get("duskAutomatic", "on") == "on" and not manual
+    elif timer:
+        moves = moves and readings.get("timeAutomatic", "on") == "on"
     return moves, at_target

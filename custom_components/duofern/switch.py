@@ -985,8 +985,9 @@ class DuoFernCoverTimerFlagSwitch(DuoFernEntity, SwitchEntity, RestoreEntity):
     its locally set speed; not verified by us on hardware.
 
     The option is stored in Home Assistant only (RestoreEntity), nothing is
-    sent to the device when it is switched. The coordinator applies it only
-    while the cover reports timeAutomatic "on" (DuoFernCoordinator._cover_timer).
+    sent to the device when it is switched. With the option on the flag is
+    always sent; with timeAutomatic off (e.g. manual mode) the device ignores
+    the command (DuoFernCoordinator._cover_timer).
     """
 
     _attr_entity_category = EntityCategory.CONFIG
