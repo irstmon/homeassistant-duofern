@@ -204,6 +204,28 @@ async def test_connection_lost_stick_not_back_yet(hass: HomeAssistant) -> None:
         assert FakeStick.instances[1].closed
 
 
+async def test_queue_crash_reloads_and_reconnects(hass: HomeAssistant) -> None:
+    """A crashed send queue reloads the entry and sets up a new stick."""
+
+    class QueueStick(FakeStick):
+        def __init__(self, *args, error_callback=None, **kwargs) -> None:
+            super().__init__(*args, error_callback=error_callback, **kwargs)
+            self.error_callback = error_callback
+
+    async with fake_stick(QueueStick):
+        entry = make_entry(hass, ["40A1B2"])
+        await setup_entry(hass, entry)
+        first = FakeStick.instances[0]
+
+        first.error_callback(RuntimeError("queue crash"))
+        await hass.async_block_till_done()
+
+        assert entry.state is ConfigEntryState.LOADED
+        assert first.closed
+        assert len(FakeStick.instances) == 2
+        await unload_entry(hass, entry)
+
+
 async def test_startup_does_not_wait_for_the_status_poll(hass: HomeAssistant) -> None:
     """The startup poll runs in the background; setup returns at once."""
     async with fake_stick(startup_status_timeout=5.0):

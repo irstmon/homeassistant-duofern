@@ -1157,31 +1157,47 @@ async def test_connect_passes_connection_lost_callback(hass: HomeAssistant) -> N
 # ---------------------------------------------------------------------------
 
 
-async def test_on_stick_queue_error_sets_reconnecting(hass: HomeAssistant) -> None:
-    """_on_stick_queue_error sets _reconnecting=True and schedules reconnect."""
-    entry = _make_entry()
-    entry.add_to_hass(hass)
-    coordinator = _make_coordinator(hass, entry)
-
-    with patch.object(coordinator, "_reconnect", new_callable=AsyncMock):
-        coordinator._on_stick_queue_error(RuntimeError("queue crash"))
-
-    assert coordinator._reconnecting is True
-
-
-async def test_on_stick_queue_error_skips_when_reconnecting(
+async def test_on_stick_queue_error_reloads_loaded_entry(
     hass: HomeAssistant,
 ) -> None:
-    """_on_stick_queue_error does nothing when already reconnecting."""
+    """A crashed send queue schedules a reload of the loaded entry."""
     entry = _make_entry()
     entry.add_to_hass(hass)
+    entry.mock_state(hass, ConfigEntryState.LOADED)
     coordinator = _make_coordinator(hass, entry)
-    coordinator._reconnecting = True
 
-    with patch.object(coordinator, "_reconnect", new_callable=AsyncMock) as mock_r:
+    with (
+        patch.object(hass.config_entries, "async_schedule_reload") as reload,
+        patch.object(coordinator, "_reconnect", new_callable=AsyncMock) as mock_r,
+    ):
         coordinator._on_stick_queue_error(RuntimeError("queue crash"))
 
+    reload.assert_called_once_with(entry.entry_id)
     mock_r.assert_not_called()
+    assert coordinator._reconnecting is False
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        ConfigEntryState.SETUP_IN_PROGRESS,
+        ConfigEntryState.UNLOAD_IN_PROGRESS,
+        ConfigEntryState.NOT_LOADED,
+    ],
+)
+async def test_on_stick_queue_error_ignored_when_entry_not_loaded(
+    hass: HomeAssistant, state: ConfigEntryState
+) -> None:
+    """No reload while the entry is being set up, unloaded or not loaded."""
+    entry = _make_entry()
+    entry.add_to_hass(hass)
+    entry.mock_state(hass, state)
+    coordinator = _make_coordinator(hass, entry)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        coordinator._on_stick_queue_error(RuntimeError("queue crash"))
+
+    reload.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

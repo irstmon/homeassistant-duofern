@@ -39,6 +39,7 @@ Block/obstacle detection:
 Error handling:
   MISSING_ACK (810108AA) → device.available = False + status retry
   NOT_INITIALIZED (81010C55) → reconnect the stick
+  Connection lost / send queue crashed → reload the config entry
 
 DUOFERN_EVENT is the HA event bus name for all sensor/obstacle events.
 """
@@ -1368,31 +1369,43 @@ class DuoFernCoordinator(DataUpdateCoordinator[DuoFernData]):
         Home Assistant retries it with increasing delay. Same pattern as the
         core integrations rfxtrx and zwave_js.
         """
-        entry = self.config_entry
-        if self.hass.is_stopping or entry.state is not ConfigEntryState.LOADED:
+        if not self._can_reload():
             return
         _LOGGER.warning(
             "Connection to DuoFern stick on %s lost (%s), reloading integration",
             self._serial_port,
             exc,
         )
-        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
 
+    @callback
     def _on_stick_queue_error(self, exc: Exception) -> None:
-        """Handle an unexpected crash of the stick's send queue task.
+        """Reload the config entry after the stick's send queue task crashed.
 
         Called by DuoFernStick._on_queue_task_done when the _process_send_queue
-        coroutine raises an unhandled exception. Triggers a reconnect via the
-        same guard-protected path as NOT_INITIALIZED NACK frames.
+        coroutine raises an unhandled exception. Without the queue no command
+        reaches the stick. The reload sets up a new stick with a new queue;
+        same path and retry behaviour as a lost connection
+        (_on_connection_lost).
         """
-        _LOGGER.error(
-            "DuoFern stick send queue crashed: %s — scheduling reconnect", exc
-        )
-        if self._reconnecting:
-            _LOGGER.debug("Reconnect already in progress, ignoring queue crash")
+        if not self._can_reload():
             return
-        self._reconnecting = True
-        self.hass.async_create_task(self._reconnect())
+        _LOGGER.error(
+            "DuoFern stick send queue crashed (%s), reloading integration", exc
+        )
+        self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+
+    def _can_reload(self) -> bool:
+        """Return whether the config entry may be reloaded now.
+
+        Only a loaded entry is reloaded: not while it is being set up or
+        unloaded (that run handles the stick itself) and not while Home
+        Assistant is stopping.
+        """
+        return (
+            not self.hass.is_stopping
+            and self.config_entry.state is ConfigEntryState.LOADED
+        )
 
     def _handle_unknown_ack(self, frame: bytearray) -> None:
         """Handle unexpected 0x81 response that is not CC / AA / 55.
