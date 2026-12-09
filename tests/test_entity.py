@@ -50,12 +50,12 @@ class _Coordinator:
 
 
 def test_device_link_only_refers_to_the_device() -> None:
-    assert device_link("40A1B2") == {"identifiers": {(DOMAIN, "40A1B2")}}
+    assert device_link("40A1B2").as_dict() == {"identifiers": {(DOMAIN, "40A1B2")}}
 
 
 def test_device_description_default_name() -> None:
     info = device_description(_Coordinator(), DuoFernId.from_hex("40A1B2"), "40A1B2")
-    assert info == {
+    assert info.as_dict() == {
         "identifiers": {(DOMAIN, "40A1B2")},
         "name": "DuoFern RolloTron Standard (40A1B2)",
         "manufacturer": "Rademacher",
@@ -68,20 +68,35 @@ def test_device_description_default_name() -> None:
 def test_device_description_sw_version_only_when_known() -> None:
     """An unknown version is left out, so a stored one is not cleared."""
     code = DuoFernId.from_hex("40A1B2")
-    assert "sw_version" not in device_description(_Coordinator(), code, "40A1B2")
+    assert (
+        "sw_version" not in device_description(_Coordinator(), code, "40A1B2").as_dict()
+    )
     for unknown in (None, ""):
         info = device_description(_Coordinator(), code, "40A1B2", sw_version=unknown)
-        assert "sw_version" not in info
+        assert "sw_version" not in info.as_dict()
     known = device_description(_Coordinator(), code, "40A1B2", sw_version="2.1")
-    assert known["sw_version"] == "2.1"
+    assert known.sw_version == "2.1"
+
+
+async def test_device_description_sets_version_as_attribute(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The version is set on the DeviceInfo dataclass, not through the mapping API.
+
+    The mapping API of DeviceInfo is deprecated and stops working in HA 2027.12.
+    """
+    code = DuoFernId.from_hex("40A1B2")
+    info = device_description(_Coordinator(), code, "40A1B2", sw_version="2.1")
+    assert info.sw_version == "2.1"
+    assert "deprecated" not in caplog.text
 
 
 def test_device_description_channel_device() -> None:
     """Channel devices: 8-digit identifier, name with the channel in words."""
     info = device_description(_Coordinator(), DuoFernId.from_hex("43A1B2"), "43A1B202")
-    assert info["identifiers"] == {(DOMAIN, "43A1B202")}
-    assert info["serial_number"] == "43A1B202"
-    assert info["name"] == "DuoFern Universalaktor (43A1B2) Channel 02"
+    assert info.identifiers == {(DOMAIN, "43A1B202")}
+    assert info.serial_number == "43A1B202"
+    assert info.name == "DuoFern Universalaktor (43A1B2) Channel 02"
 
 
 @pytest.mark.parametrize("platform", PLATFORMS)

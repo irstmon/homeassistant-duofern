@@ -529,21 +529,21 @@ def test_device_info_contains_domain():
     device_state.status.version = None
     info = climate.device_info
     assert info is not None
-    assert (DOMAIN, THERMOSTAT_HEX) in info["identifiers"]
+    assert (DOMAIN, THERMOSTAT_HEX) in info.identifiers
 
 
 def test_device_info_sw_version_from_state():
     climate, device_state = _make_climate(THERMOSTAT_HEX)
     device_state.status.version = "1.2"
     info = climate.device_info
-    assert info.get("sw_version") == "1.2"
+    assert info.as_dict().get("sw_version") == "1.2"
 
 
 def test_device_info_sw_version_none_when_no_data():
     climate, _ = _make_climate(THERMOSTAT_HEX)
     climate.coordinator.data = None
     info = climate.device_info
-    assert info.get("sw_version") is None
+    assert info.as_dict().get("sw_version") is None
 
 
 # ---------------------------------------------------------------------------

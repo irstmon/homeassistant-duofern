@@ -658,18 +658,18 @@ def test_env_sensor_device_info_own_device_has_full_info():
     """When is_own_device=True, device_info contains name and manufacturer."""
     sensor = _make_env_sensor(is_own_device=True)
     info = sensor.device_info
-    assert "manufacturer" in info or info.get("manufacturer") is not None or True
+    assert info.manufacturer == "Rademacher"
     # At minimum identifiers must be present
-    assert (DOMAIN, SUN_SENSOR_HEX) in info["identifiers"]
+    assert (DOMAIN, SUN_SENSOR_HEX) in info.identifiers
 
 
 def test_env_sensor_device_info_not_own_device_is_minimal():
     """When is_own_device=False, device_info only has identifiers (attaches to cover)."""
     sensor = _make_env_sensor(is_own_device=False)
     info = sensor.device_info
-    assert (DOMAIN, SUN_SENSOR_HEX) in info["identifiers"]
+    assert (DOMAIN, SUN_SENSOR_HEX) in info.identifiers
     # name is NOT set for the non-own-device case
-    assert info.get("name") is None
+    assert info.as_dict().get("name") is None
 
 
 # ---------------------------------------------------------------------------
@@ -708,7 +708,7 @@ def test_binary_sensor_device_info_has_identifier():
     sensor = _make_binary_sensor(MOTION_HEX)
     sensor.coordinator.system_code = DuoFernId.from_hex(MOCK_SYSTEM_CODE)
     info = sensor.device_info
-    assert (DOMAIN, MOTION_HEX) in info["identifiers"]
+    assert (DOMAIN, MOTION_HEX) in info.identifiers
 
 
 # ---------------------------------------------------------------------------
@@ -737,7 +737,7 @@ def test_window_sensor_device_info_has_identifier():
     sensor = _make_window_sensor("opened")
     sensor.coordinator.system_code = DuoFernId.from_hex(MOCK_SYSTEM_CODE)
     info = sensor.device_info
-    assert (DOMAIN, WINDOW_HEX) in info["identifiers"]
+    assert (DOMAIN, WINDOW_HEX) in info.identifiers
 
 
 # ---------------------------------------------------------------------------

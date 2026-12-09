@@ -1,5 +1,11 @@
 # Changelog
 
+## [v2.4.4]
+
+### Changed
+- Device descriptions use the `DeviceInfo` dataclass of Home Assistant instead of the deprecated dictionary access. Home Assistant 2026.12 logged "Detected that custom integration 'duofern' sets `DeviceInfo['sw_version']`" (`entity.py`) and "calls `DeviceInfo.keys()` or unpacks it" (`__init__.py`, registration of the paired devices at startup); dictionary access stops working in Home Assistant 2027.12. The firmware version is now set as attribute, and the paired devices are registered with `async_get_or_create_from_info()`. Both exist since Home Assistant 2026.11, the minimum version of the integration. No change in behaviour.
+- Tests read device descriptions as attributes or through `as_dict()`. On Home Assistant 2026.12, 22 tests failed because they read them as dictionaries, and one because of the warnings above.
+
 ## [v2.4.3]
 
 ### Added

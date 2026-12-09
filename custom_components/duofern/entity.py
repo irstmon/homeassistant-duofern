@@ -72,7 +72,7 @@ def device_description(
         via_device_id=coordinator.stick_device_id,
     )
     if sw_version:
-        info["sw_version"] = sw_version
+        info.sw_version = sw_version
     return info
 
 

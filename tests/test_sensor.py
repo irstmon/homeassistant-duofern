@@ -640,14 +640,14 @@ def test_sensor_device_info_has_identifier():
     sensor, _, device_state = _make_duofern_sensor()
     device_state.status.version = None
     info = sensor.device_info
-    assert (DOMAIN, WEATHER_HEX) in info["identifiers"]
+    assert (DOMAIN, WEATHER_HEX) in info.identifiers
 
 
 def test_sensor_device_info_sw_version():
     sensor, _, device_state = _make_duofern_sensor()
     device_state.status.version = "3.0"
     info = sensor.device_info
-    assert info.get("sw_version") == "3.0"
+    assert info.as_dict().get("sw_version") == "3.0"
 
 
 # ---------------------------------------------------------------------------
@@ -794,7 +794,7 @@ def test_last_seen_sensor_available_false_when_data_none():
 def test_last_seen_sensor_device_info_has_identifier():
     sensor, _, _ = _make_last_seen_sensor()
     info = sensor.device_info
-    assert (DOMAIN, COVER_HEX) in info["identifiers"]
+    assert (DOMAIN, COVER_HEX) in info.identifiers
 
 
 # ---------------------------------------------------------------------------

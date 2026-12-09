@@ -354,7 +354,7 @@ def test_cover_device_info_has_domain_identifier():
 
     cover = DuoFernCover(coordinator=coordinator, device_code=device_id)
     info = cover.device_info
-    assert (DOMAIN, COVER_DEVICE_HEX) in info["identifiers"]
+    assert (DOMAIN, COVER_DEVICE_HEX) in info.identifiers
 
 
 def test_cover_device_info_sw_version_from_state():
@@ -371,7 +371,7 @@ def test_cover_device_info_sw_version_from_state():
 
     cover = DuoFernCover(coordinator=coordinator, device_code=device_id)
     info = cover.device_info
-    assert info.get("sw_version") == "3.0"
+    assert info.as_dict().get("sw_version") == "3.0"
 
 
 # ---------------------------------------------------------------------------

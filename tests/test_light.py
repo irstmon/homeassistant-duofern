@@ -218,21 +218,21 @@ def test_light_device_info_has_domain_identifier():
     light, device_state = _make_light()
     device_state.status.version = None
     info = light.device_info
-    assert (DOMAIN, DIMMER_HEX) in info["identifiers"]
+    assert (DOMAIN, DIMMER_HEX) in info.identifiers
 
 
 def test_light_device_info_sw_version_from_state():
     light, device_state = _make_light()
     device_state.status.version = "2.0"
     info = light.device_info
-    assert info.get("sw_version") == "2.0"
+    assert info.as_dict().get("sw_version") == "2.0"
 
 
 def test_light_device_info_sw_version_none_when_no_data():
     light, _ = _make_light()
     light.coordinator.data = None
     info = light.device_info
-    assert info.get("sw_version") is None
+    assert info.as_dict().get("sw_version") is None
 
 
 # ---------------------------------------------------------------------------

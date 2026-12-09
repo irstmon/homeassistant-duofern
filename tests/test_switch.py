@@ -444,21 +444,21 @@ def test_switch_device_info_has_domain_identifier():
     sw, _, device_state = _make_switch()
     device_state.status.version = None
     info = sw.device_info
-    assert (DOMAIN, SOCKET_HEX) in info["identifiers"]
+    assert (DOMAIN, SOCKET_HEX) in info.identifiers
 
 
 def test_switch_device_info_sw_version():
     sw, _, device_state = _make_switch()
     device_state.status.version = "2.1"
     info = sw.device_info
-    assert info.get("sw_version") == "2.1"
+    assert info.as_dict().get("sw_version") == "2.1"
 
 
 def test_switch_device_info_sw_version_none_when_data_none():
     sw, coordinator, _ = _make_switch()
     coordinator.data = None
     info = sw.device_info
-    assert info.get("sw_version") is None
+    assert info.as_dict().get("sw_version") is None
 
 
 # ---------------------------------------------------------------------------

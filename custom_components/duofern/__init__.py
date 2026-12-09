@@ -255,9 +255,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: DuoFernConfigEntry) -> b
     # entity id from the config entry title instead. The platforms load
     # concurrently, so the order is not fixed.
     for hex_code, device_state in coordinator.data.devices.items():
-        registry.async_get_or_create(
+        registry.async_get_or_create_from_info(
             config_entry_id=entry.entry_id,
-            **device_description(coordinator, device_state.device_code, hex_code),
+            device_info=device_description(
+                coordinator, device_state.device_code, hex_code
+            ),
         )
 
     # Listen for config entry updates (e.g., device list changes via options flow)
