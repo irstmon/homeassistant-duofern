@@ -103,6 +103,10 @@ class FakeTransport:
     def is_closing(self) -> bool:
         return self.closed
 
+    def get_extra_info(self, name: str, default=None):
+        # A serial port transport has no socket.
+        return default
+
 
 def _make_stick(received: list[bytearray]) -> DuoFernStick:
     return DuoFernStick(
@@ -271,3 +275,18 @@ async def test_disconnect_gives_up_when_the_port_is_never_released(
         await stick.disconnect()
     assert not transport.released
     assert "was not released" in caplog.text
+
+
+async def test_connect_enables_tcp_monitoring_on_the_transport() -> None:
+    """connect() hands the new transport to _enable_tcp_monitoring."""
+    transport = FakeTransport(REPLIES)
+    stick = _make_stick([])
+
+    with (
+        _patch_connection(transport),
+        patch.object(stick_module, "_enable_tcp_monitoring") as enable,
+    ):
+        await stick.connect()
+
+    enable.assert_called_once_with(transport, "/dev/ttyUSB0")
+    await stick.disconnect()

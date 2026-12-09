@@ -46,6 +46,18 @@ DONGLE_SERIAL_PREFIX: Final = "6F"
 # ---------------------------------------------------------------------------
 
 ACK_TIMEOUT: Final = 5.0
+# Consecutive commands without any 0x81 answer from the stick after which the
+# connection is treated as lost and the integration is reloaded.
+ACK_TIMEOUT_RELOAD_COUNT: Final = 3
+
+# TCP connection monitoring for socket:// (network serial servers such as
+# ser2net). Keepalive detects a dead peer on an idle connection after about
+# IDLE + INTERVAL * COUNT seconds; the user timeout closes the connection when
+# sent data stays unacknowledged for that long.
+TCP_KEEPALIVE_IDLE: Final = 60
+TCP_KEEPALIVE_INTERVAL: Final = 10
+TCP_KEEPALIVE_COUNT: Final = 3
+TCP_USER_TIMEOUT_MS: Final = 30000
 INIT_RETRY_COUNT: Final = 4
 PAIR_TIMEOUT: Final = 60.0
 REMOTE_PAIR_TIMEOUT: Final = 10.0  # seconds to wait for CC/AA/BB after remotePair

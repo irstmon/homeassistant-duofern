@@ -805,3 +805,130 @@ def test_stick_connection_lost_without_callback():
     stick._initialized = True
     stick._on_connection_lost(OSError("reset"))
     assert stick.connected is False
+
+
+# ---------------------------------------------------------------------------
+# TCP monitoring for socket:// and reload after repeated ACK timeouts
+# ---------------------------------------------------------------------------
+
+import socket as _socket
+
+from custom_components.duofern import stick as stick_module
+from custom_components.duofern.const import (
+    ACK_TIMEOUT_RELOAD_COUNT,
+    TCP_KEEPALIVE_COUNT,
+    TCP_KEEPALIVE_IDLE,
+    TCP_KEEPALIVE_INTERVAL,
+    TCP_USER_TIMEOUT_MS,
+)
+
+
+def _transport_with_socket(family=_socket.AF_INET):
+    sock = MagicMock()
+    sock.family = family
+    transport = MagicMock()
+    transport.get_extra_info.side_effect = lambda name, default=None: (
+        sock if name == "socket" else default
+    )
+    return transport, sock
+
+
+def test_tcp_monitoring_sets_keepalive_and_user_timeout():
+    """socket:// gets keepalive and a user timeout with the configured values."""
+    transport, sock = _transport_with_socket()
+    stick_module._enable_tcp_monitoring(transport, "socket://host:2000")
+    calls = {(c.args[0], c.args[1]): c.args[2] for c in sock.setsockopt.call_args_list}
+    assert calls[(_socket.SOL_SOCKET, _socket.SO_KEEPALIVE)] == 1
+    assert calls[(_socket.IPPROTO_TCP, _socket.TCP_KEEPIDLE)] == TCP_KEEPALIVE_IDLE
+    assert calls[(_socket.IPPROTO_TCP, _socket.TCP_KEEPINTVL)] == TCP_KEEPALIVE_INTERVAL
+    assert calls[(_socket.IPPROTO_TCP, _socket.TCP_KEEPCNT)] == TCP_KEEPALIVE_COUNT
+    assert calls[(_socket.IPPROTO_TCP, _socket.TCP_USER_TIMEOUT)] == TCP_USER_TIMEOUT_MS
+
+
+@pytest.mark.parametrize("transport", [None, "no_socket", "unix"])
+def test_tcp_monitoring_skipped_without_tcp_socket(transport):
+    """Local serial ports, rfc2217:// and non-TCP sockets are left alone."""
+    sock = None
+    if transport == "no_socket":
+        transport = MagicMock()
+        transport.get_extra_info.return_value = None
+    elif transport == "unix":
+        transport, sock = _transport_with_socket(_socket.AF_UNIX)
+    stick_module._enable_tcp_monitoring(transport, "/dev/ttyUSB0")
+    if sock is not None:
+        sock.setsockopt.assert_not_called()
+
+
+def test_tcp_monitoring_setsockopt_error_is_logged(caplog):
+    """A failing setsockopt is logged and does not break the connection."""
+    transport, sock = _transport_with_socket()
+    sock.setsockopt.side_effect = OSError("not supported")
+    stick_module._enable_tcp_monitoring(transport, "socket://host:2000")
+    assert "Could not enable TCP keepalive" in caplog.text
+
+
+async def _run_queue(stick, frames, ack_after=()):
+    """Send frames through the queue; ACK only the frames listed in ack_after."""
+    acked = set(ack_after)
+
+    def write(frame):
+        if len(written) in acked:
+            asyncio.get_running_loop().call_soon(stick._ack_event.set)
+        written.append(frame)
+
+    written: list = []
+    with (
+        patch.object(stick_module, "ACK_TIMEOUT", 0.01),
+        patch.object(stick, "_write_frame", side_effect=write),
+    ):
+        task = asyncio.create_task(stick._process_send_queue())
+        for frame in frames:
+            await stick._send_queue.put(frame)
+        await asyncio.sleep(0.1 * len(frames))
+        stick._closing = True
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+    return written
+
+
+def _queue_stick(lost):
+    stick = DuoFernStick(
+        port=MOCK_PORT,
+        system_code=DuoFernId.from_hex(MOCK_SYSTEM_CODE),
+        paired_devices=[],
+        message_callback=MagicMock(),
+        connection_lost_callback=lost,
+    )
+    stick._connected = True
+    stick._initialized = True
+    return stick
+
+
+async def test_ack_timeouts_in_a_row_report_lost_connection():
+    """No answer to ACK_TIMEOUT_RELOAD_COUNT commands in a row: reported once."""
+    lost = MagicMock()
+    stick = _queue_stick(lost)
+    await _run_queue(stick, [bytearray(22)] * ACK_TIMEOUT_RELOAD_COUNT)
+    lost.assert_called_once()
+    assert isinstance(lost.call_args.args[0], TimeoutError)
+
+
+async def test_ack_timeouts_below_limit_do_not_report():
+    """One timeout fewer than the limit does not report anything."""
+    lost = MagicMock()
+    stick = _queue_stick(lost)
+    await _run_queue(stick, [bytearray(22)] * (ACK_TIMEOUT_RELOAD_COUNT - 1))
+    lost.assert_not_called()
+
+
+async def test_ack_resets_timeout_counter():
+    """An answered command in between resets the count."""
+    lost = MagicMock()
+    stick = _queue_stick(lost)
+    n = ACK_TIMEOUT_RELOAD_COUNT
+    # n-1 timeouts, one ACK, n-1 timeouts: never n in a row
+    await _run_queue(stick, [bytearray(22)] * (2 * n - 1), ack_after=[n - 1])
+    lost.assert_not_called()

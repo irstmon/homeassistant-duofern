@@ -22,16 +22,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 from collections.abc import Callable
 
 import serial  # type: ignore[import-untyped]
 
 from .const import (
     ACK_TIMEOUT,
+    ACK_TIMEOUT_RELOAD_COUNT,
     FLUSH_BUFFER_TIMEOUT,
     FRAME_SIZE_BYTES,
     INIT_RETRY_COUNT,
     SERIAL_BAUDRATE,
+    TCP_KEEPALIVE_COUNT,
+    TCP_KEEPALIVE_IDLE,
+    TCP_KEEPALIVE_INTERVAL,
+    TCP_USER_TIMEOUT_MS,
 )
 from .protocol import (
     DuoFernDecoder,
@@ -100,6 +106,7 @@ class DuoFernStick:
         self._send_queue: asyncio.Queue[bytearray] = asyncio.Queue()
         self._ack_event: asyncio.Event = asyncio.Event()
         self._cmd_in_flight: bool = False
+        self._ack_timeouts: int = 0
         self._queue_task: asyncio.Task[None] | None = None
 
         self._connected: bool = False
@@ -138,6 +145,7 @@ class DuoFernStick:
 
         self._connected = True
         _LOGGER.debug("Serial port opened: %s", self._port)
+        _enable_tcp_monitoring(self._transport, self._port)
 
         # Run the initialization handshake
         await self._init_sequence()
@@ -426,11 +434,25 @@ class DuoFernStick:
             try:
                 await asyncio.wait_for(self._ack_event.wait(), timeout=ACK_TIMEOUT)
                 _LOGGER.debug("ACK received for command")
+                self._ack_timeouts = 0
             except asyncio.TimeoutError:
                 _LOGGER.warning(
                     "ACK timeout for command %s, proceeding",
                     frame_to_hex(frame),
                 )
+                self._ack_timeouts += 1
+                if self._ack_timeouts >= ACK_TIMEOUT_RELOAD_COUNT:
+                    # The stick answers every frame with 0x81 (FHEM
+                    # DUOFERNSTICK_HandleWriteQueue). No answer to several
+                    # commands in a row means the stick or the connection to
+                    # it no longer works, even if the port is still open.
+                    self._ack_timeouts = 0
+                    self._on_connection_lost(
+                        TimeoutError(
+                            f"no answer from the stick to {ACK_TIMEOUT_RELOAD_COUNT}"
+                            " commands in a row"
+                        )
+                    )
 
             self._cmd_in_flight = False
             self._send_queue.task_done()
@@ -484,6 +506,48 @@ class DuoFernStick:
                 self._message_callback(frame)
             except Exception:
                 _LOGGER.exception("Error in message callback for %s", hex_str)
+
+
+def _enable_tcp_monitoring(transport: asyncio.BaseTransport | None, port: str) -> None:
+    """Enable TCP keepalive and a user timeout on a socket:// connection.
+
+    pyserial-asyncio-fast opens socket:// URLs as a plain asyncio TCP
+    connection, so the socket is available as transport extra info. Local
+    serial ports and rfc2217:// have no socket there and are left alone.
+
+    Without these options a dead peer (network serial server switched off or
+    unreachable) is only noticed by the kernel after its TCP retransmission
+    timeout, at least about 15 minutes with the Linux default. When the kernel
+    gives up, asyncio calls connection_lost() with the error, which reloads
+    the integration.
+    """
+    if transport is None:
+        return
+    sock = transport.get_extra_info("socket")
+    if sock is None or sock.family not in (socket.AF_INET, socket.AF_INET6):
+        return
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(socket, "TCP_KEEPIDLE"):
+            sock.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, TCP_KEEPALIVE_IDLE
+            )
+        if hasattr(socket, "TCP_KEEPINTVL"):
+            sock.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, TCP_KEEPALIVE_INTERVAL
+            )
+        if hasattr(socket, "TCP_KEEPCNT"):
+            sock.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_KEEPCNT, TCP_KEEPALIVE_COUNT
+            )
+        if hasattr(socket, "TCP_USER_TIMEOUT"):
+            sock.setsockopt(
+                socket.IPPROTO_TCP, socket.TCP_USER_TIMEOUT, TCP_USER_TIMEOUT_MS
+            )
+    except OSError as err:
+        _LOGGER.warning("Could not enable TCP keepalive on %s: %s", port, err)
+        return
+    _LOGGER.debug("TCP keepalive and user timeout enabled on %s", port)
 
 
 class DuoFernSerialProtocol(asyncio.Protocol):
