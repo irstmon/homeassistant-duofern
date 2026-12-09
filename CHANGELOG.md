@@ -1,5 +1,11 @@
 # Changelog
 
+## [v2.4.3]
+
+### Fixed
+- The integration now reloads itself when the connection to the stick is lost while it is running, for example when a network serial server (`ser2net`, ESP32 stick emulation) resets the TCP connection ("Serial connection lost: [Errno 104] Connection reset by peer") or a USB stick is unplugged. Before, the error was only logged: commands went to the closed port and ended in "ACK timeout" warnings until the integration was reloaded by hand. The reload opens the port again and runs the full stick initialisation. If the stick is not reachable yet, Home Assistant retries the setup with increasing delay (5 s, 10 s, 20 s and so on, at most every 10 minutes); all entities are unavailable in the meantime. A connection that dies without a reset (peer gone silently) is still only noticed at the next command.
+- A crash of the stick's send queue also reloads the integration. Before, a single reconnect was attempted; if it failed, no command reached the stick until the integration was reloaded by hand.
+
 ## [v2.4.2]
 
 ### Added

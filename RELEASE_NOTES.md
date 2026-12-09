@@ -1,4 +1,4 @@
-# Release v2.4.2
+# Release v2.4.3
 
-- **Added:** Heizkörperantrieb (`0xE1`): the device is shown as unavailable when no status frame arrived for 3 sending intervals, for example with an empty battery or out of radio range. Before, it stayed available with its last values forever. It also starts as unavailable after a restart until it reports again.
-- **Changed:** Every device that becomes unavailable is now logged once at info level, and once when it is available again. The warning on every missing ACK is gone.
+- **Fixed:** The integration reloads itself when the connection to the stick is lost, for example when a `ser2net` server or an ESP32 stick emulation restarts or a USB stick is unplugged. Before, commands went nowhere until the integration was reloaded by hand. If the stick is not back yet, Home Assistant retries automatically.
+- **Fixed:** A crash of the stick's send queue also reloads the integration instead of a single reconnect attempt.
