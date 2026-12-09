@@ -168,6 +168,9 @@
       }
     },
     "switch": {
+      "cover_timer_flag": {
+        "name": "Timer-Flag für Fahrbefehle"
+      },
       "dawn_automatic": {
         "name": "Morgendämmerung Automatik"
       },

@@ -190,6 +190,14 @@ On success the action returns `device_code` (always the 6-digit device code) and
 2. Press the **"Start pairing"** button  on the **DuoFern Stick device card**
 3. The motor moves up and down briefly to acknowledge the connection
 
+### Timer flag for move commands
+
+Every roller shutter has a configuration switch **Timer flag for move commands** (German: *Timer-Flag für Fahrbefehle*), off by default. When it is on, open, close and set position are sent with the timer flag, like `set <device> up timer` or `set <device> position 50 timer` in FHEM. According to a report in the FHEM forum, the device then moves with its locally set speed, as it does for dusk and dawn, which always carry this flag. This may depend on device type and firmware.
+
+- A command with the timer flag is only executed while the device's **Time Automatic** (*Zeitautomatik*) is on (FHEM commandref). With the option on, the flag is always sent: with time automatic off the cover does not move. Manual mode switches time automatic off, so a cover in manual mode ignores open, close and set position from Home Assistant while the option is on. In that case Home Assistant does not show "opening"/"closing" after open or close (as in FHEM).
+- The setting is stored in Home Assistant only. Nothing is sent to the device when you switch it.
+- Stop, toggle, dusk and dawn are not affected.
+
 ### General
 
 - **Push-based, no polling** - devices push status updates; HA reflects changes immediately

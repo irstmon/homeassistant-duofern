@@ -666,7 +666,15 @@ async def async_setup_entry(
                             )
                         )
 
-        # 3. Boost switch for 0xE1 Heizkörperantrieb
+        # 3. Per-cover option "timer flag for move commands" (Home Assistant
+        # only). dc is channel-aware, so the Umweltsensor gets it on its
+        # channel "01" actor only.
+        if dc.is_cover:
+            entities.append(
+                DuoFernCoverTimerFlagSwitch(coordinator, device_state, hex_code)
+            )
+
+        # 3b. Boost switch for 0xE1 Heizkörperantrieb
         if dev_type == 0xE1:
             entities.append(DuoFernBoostSwitch(coordinator, device_state, hex_code))
 
@@ -960,6 +968,69 @@ class DuoFernAutomationSwitch(DuoFernEntity, SwitchEntity, RestoreEntity):
         state = self._device_state
         if state:
             self._sync_device_firmware(self._hex_code, state.status.version)
+        self.async_write_ha_state()
+
+
+# ===========================================================================
+# Cover option — timer flag for move commands
+# ===========================================================================
+
+
+class DuoFernCoverTimerFlagSwitch(DuoFernEntity, SwitchEntity, RestoreEntity):
+    """Per-cover option: send up/down/position with the timer flag.
+
+    From 30_DUOFERN.pm: "set <dev> up|down|position <n> timer" sends tt = 01
+    instead of 00 in "0701tt...", "0703tt..." and "0707ttnn...". FHEM forum
+    (topic 40076, reply #946, 2020-08-13) reports that the device then uses
+    its locally set speed. Confirmed on a RolloTron Comfort Master with
+    firmware 1.6 (full speed without the flag); other devices and firmware
+    versions are untested.
+
+    The option is stored in Home Assistant only (RestoreEntity), nothing is
+    sent to the device when it is switched. With the option on the flag is
+    always sent; with timeAutomatic off (e.g. manual mode) the device ignores
+    the command (DuoFernCoordinator._cover_timer).
+    """
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_translation_key = "cover_timer_flag"
+    _attr_icon = "mdi:timer-cog-outline"
+
+    def __init__(
+        self,
+        coordinator: DuoFernCoordinator,
+        device_state: DuoFernDeviceState,
+        hex_code: str,
+    ) -> None:
+        super().__init__(coordinator)
+        self._hex_code = hex_code
+        self._attr_unique_id = f"{DOMAIN}_{hex_code}_cover_timer_flag"
+        self._attr_device_info = device_link(hex_code)
+        self._attr_is_on = False
+
+    async def async_added_to_hass(self) -> None:
+        """Restore the option and hand it to the coordinator."""
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state is not None and last_state.state == "on":
+            self._attr_is_on = True
+        self.coordinator.set_cover_timer_flag(self._hex_code, self._attr_is_on)
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Disabled or removed entity: the option no longer applies."""
+        self.coordinator.set_cover_timer_flag(self._hex_code, False)
+        await super().async_will_remove_from_hass()
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable the timer flag for this cover."""
+        self._attr_is_on = True
+        self.coordinator.set_cover_timer_flag(self._hex_code, True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable the timer flag for this cover."""
+        self._attr_is_on = False
+        self.coordinator.set_cover_timer_flag(self._hex_code, False)
         self.async_write_ha_state()
 
 

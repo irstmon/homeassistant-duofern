@@ -168,6 +168,9 @@
       }
     },
     "switch": {
+      "cover_timer_flag": {
+        "name": "Timer flag for move commands"
+      },
       "dawn_automatic": {
         "name": "Dawn Automatic"
       },
