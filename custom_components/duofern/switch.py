@@ -982,7 +982,9 @@ class DuoFernCoverTimerFlagSwitch(DuoFernEntity, SwitchEntity, RestoreEntity):
     From 30_DUOFERN.pm: "set <dev> up|down|position <n> timer" sends tt = 01
     instead of 00 in "0701tt...", "0703tt..." and "0707ttnn...". FHEM forum
     (topic 40076, reply #946, 2020-08-13) reports that the device then uses
-    its locally set speed; not verified by us on hardware.
+    its locally set speed. Confirmed on a RolloTron Comfort Master with
+    firmware 1.6 (full speed without the flag); other devices and firmware
+    versions are untested.
 
     The option is stored in Home Assistant only (RestoreEntity), nothing is
     sent to the device when it is switched. With the option on the flag is
