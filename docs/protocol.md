@@ -1,5 +1,7 @@
 # Protocol
 
+**English** | [Deutsch](protocol.de.md)
+
 Technical reference for the DuoFern serial protocol as implemented by this integration. See the [main README](../README.md) for installation and configuration, and [Supported Devices & Features](devices.md) for the entity/device reference.
 
 ---

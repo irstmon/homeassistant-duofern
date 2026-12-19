@@ -1,5 +1,7 @@
 # Supported Devices & Features
 
+**English** | [Deutsch](devices.de.md)
+
 Full device support matrix and per-platform feature reference. See the [main README](../README.md) for installation and configuration.
 
 ---

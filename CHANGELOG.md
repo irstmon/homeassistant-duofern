@@ -1,5 +1,7 @@
 # Changelog
 
+**English** | [Deutsch](CHANGELOG.de.md)
+
 ## [v2.4.5]
 
 ### Added
@@ -105,7 +107,7 @@ Internal update - no changes
 ## [v2.3.9]
 
 ### Added
-- Raumthermostat (0x73): the climate entity now reports `hvac_action`, so the HA thermostat card and HomeKit (via HomeKit Bridge) show whether the thermostat is currently heating. Derived from the existing `output` reading (format 27, StatusID 166, word position 0, bit 3): `on` → `heating`; `off` → `idle`, or `off` when the target temperature is at the 4.0 °C minimum (HVACMode.OFF). `output` is evaluated first, so a relay switched on while the target is at 4.0 °C (e.g. by the device's frost protection) is still reported as `heating`. Verified with real RX/TX captures from a 0x73 on firmware 2.2 (device 737AF9): the bit changed exactly with the audible relay click in both directions, for set-point changes from HA and from the device keys, with manualMode on and off, and the device broadcasts every change unsolicited within 1-2 s, so no polling is needed. Devices without an `output` reading (0xE1, format 29) return `None`, so their behaviour is unchanged. Thanks @apfelflo89 for the proposal and the detailed frame captures.
+- Raumthermostat (0x73): the climate entity now reports `hvac_action`, so the HA thermostat card and HomeKit (via HomeKit Bridge) show whether the thermostat is currently heating. Derived from the existing `output` reading (format 27, StatusID 166, word position 0, bit 3): `on` → `heating`; `off` → `idle`, or `off` when the target temperature is at the 4.0 °C minimum (HVACMode.OFF). `output` is evaluated first, so a relay switched on while the target is at 4.0 °C (e.g. by the device's frost protection) is still reported as `heating`. Verified with real RX/TX captures from a 0x73 on firmware 2.2: the bit changed exactly with the audible relay click in both directions, for set-point changes from HA and from the device keys, with manualMode on and off, and the device broadcasts every change unsolicited within 1-2 s, so no polling is needed. Devices without an `output` reading (0xE1, format 29) return `None`, so their behaviour is unchanged. Thanks @apfelflo89 for the proposal and the detailed frame captures.
 
 ### Fixed
 - `climate.py` docstrings described HVACMode.OFF as "manualMode=on with desired-temp at minimum (FHEM behaviour)" and "equivalent to FHEM off". The code only sets desired-temp to 4.0 °C and does not touch manualMode, and FHEM's `%setsThermostat` has no `off` command. Docstrings corrected, no functional change.
@@ -113,7 +115,7 @@ Internal update - no changes
 ## [v2.3.8]
  
 ### Fixed
-- Rohrmotor-Aktor (0x42) covers became `unknown` and lost all attributes after every status request, including the status broadcast sent during stick init after a Home Assistant restart. On a status request, 0x42 devices (verified on firmware 3.3) reply with a full `0x23` status frame, followed ~1.3 s later by a second frame of format `0x26` (dest `FFFFFF`, no position data). `DuoFernDecoder.is_status_response()` accepted the `0x26` frame, and since `STATUS_GROUPS["26"]` is empty, `parse_status()` returned an empty `ParsedStatus` that `_handle_status()` stored over the state just set by the `0x23` frame. `is_status_response()` now rejects format `0x26` in the same way as `0x2A` and `0x2C`, so the frame is dropped in `_dispatch()` (no other predicate matches it). This matches FHEM, where `%statusGroups{"26"}` is empty and neither readings nor state are written for that format. Verified with the reported frames (device 42283E): before the change the `0x26` frame produced `position None` and empty readings, after the change it is no longer treated as a status frame while the `0x23` frame still parses fully (position 100, runningTime 20, version 3.3, all automation flags). Thanks @apfelflo89 for the analysis, the frame captures and the tested fix.
+- Rohrmotor-Aktor (0x42) covers became `unknown` and lost all attributes after every status request, including the status broadcast sent during stick init after a Home Assistant restart. On a status request, 0x42 devices (verified on firmware 3.3) reply with a full `0x23` status frame, followed ~1.3 s later by a second frame of format `0x26` (dest `FFFFFF`, no position data). `DuoFernDecoder.is_status_response()` accepted the `0x26` frame, and since `STATUS_GROUPS["26"]` is empty, `parse_status()` returned an empty `ParsedStatus` that `_handle_status()` stored over the state just set by the `0x23` frame. `is_status_response()` now rejects format `0x26` in the same way as `0x2A` and `0x2C`, so the frame is dropped in `_dispatch()` (no other predicate matches it). This matches FHEM, where `%statusGroups{"26"}` is empty and neither readings nor state are written for that format. Verified with the reported frames: before the change the `0x26` frame produced `position None` and empty readings, after the change it is no longer treated as a status frame while the `0x23` frame still parses fully (position 100, runningTime 20, version 3.3, all automation flags). Thanks @apfelflo89 for the analysis, the frame captures and the tested fix.
 
 ## [v2.3.7]
 
@@ -125,7 +127,7 @@ Internal update - no changes
 ## [v2.3.6]
 
 ### Fixed
-- `build_desired_temp_command` (protocol.py) wrote the desired-temp value (`ww`) to frame bytes 8-9 instead of 7-8 — an off-by-one against the FHEM reference template `"0722tt0000wwww000000"`. This shifted the 16-bit temperature value one byte to the right on the wire, causing the Raumthermostat (0x73) to decode a near-zero raw value and fall back to its frost-protection default (desired-temp=4.0°C, shown as HVACMode.OFF) whenever a temperature was set from the HA climate card. Fixed by writing to f[7]/f[8] instead of f[8]/f[9]. Verified against a real TX/RX capture (device 7396FF) — corrected encoding now reproduces the FHEM-expected frame byte-for-byte for a 17.0°C set-point. build_level_command and build_hsa_command use unrelated code paths and do not share this bug.
+- `build_desired_temp_command` (protocol.py) wrote the desired-temp value (`ww`) to frame bytes 8-9 instead of 7-8 — an off-by-one against the FHEM reference template `"0722tt0000wwww000000"`. This shifted the 16-bit temperature value one byte to the right on the wire, causing the Raumthermostat (0x73) to decode a near-zero raw value and fall back to its frost-protection default (desired-temp=4.0°C, shown as HVACMode.OFF) whenever a temperature was set from the HA climate card. Fixed by writing to f[7]/f[8] instead of f[8]/f[9]. Verified against a real TX/RX capture — corrected encoding now reproduces the FHEM-expected frame byte-for-byte for a 17.0°C set-point. build_level_command and build_hsa_command use unrelated code paths and do not share this bug.
 
 ## [v2.3.5]
 
@@ -490,7 +492,7 @@ A new **"Stop Remote Pairing"** button is added to all devices that have Remote 
 (all actuators except remotes, binary sensors, env sensors, and `0xE1`).
 
 Pressing it ends the remote pairing or unpairing window early, without waiting for the timeout.
-OTA-verified via RTL-SDR (device `4696E9`): `f[2]=0x06, f[3]=0x03`.
+OTA-verified via RTL-SDR: `f[2]=0x06, f[3]=0x03`.
 
 #### Window Contact Live Status (0xE1)
 

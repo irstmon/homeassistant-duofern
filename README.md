@@ -1,5 +1,7 @@
 # Rademacher DuoFern Integration for Home Assistant
 
+**English** | [Deutsch](https://github.com/irstmon/homeassistant-duofern/blob/main/README.de.md)
+
 [![Marketplace](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://www.home-assistant.io/integrations/marketplace/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Version](https://img.shields.io/badge/HA%20Version-%3E%3D%202026.11-18bcf2)](https://github.com/irstmon/homeassistant-duofern/blob/main/CHANGELOG.md)
