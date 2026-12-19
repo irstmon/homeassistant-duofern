@@ -42,7 +42,9 @@ fhem.cfg
 
 # Claude Code
 .claude/
-NOTES.md
+
+# NOTES files (personal notes)
+NOTES*.md
 
 # Tests
 .coverage
